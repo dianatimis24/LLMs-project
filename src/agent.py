@@ -699,7 +699,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("text", nargs="?", help="error log or question (default: read --file, else stdin)")
     parser.add_argument("--file", help="read the input from this file")
-    parser.add_argument("--model", help=f"LLM model (default: $ROOTCAUSE_LLM_MODEL or {DEFAULT_MODEL})")
+    parser.add_argument(
+        "--model",
+        help=(
+            f"LLM tier or model name: 'commercial', 'base_slm' (Qwen-2.5-7B via Ollama/Colab), "
+            f"'finetuned_slm', or an explicit model ID (default: $ROOTCAUSE_LLM_MODEL or {DEFAULT_MODEL})"
+        ),
+    )
+    parser.add_argument(
+        "--base-url",
+        help="OpenAI-compatible endpoint override (e.g. http://localhost:11434/v1 or Colab tunnel URL)",
+    )
     parser.add_argument("--max-iterations", type=int, default=MAX_ITERATIONS)
     parser.add_argument("--chunking", choices=["header", "naive"], default="header")
     parser.add_argument("--mode", choices=["hybrid", "dense"], default="hybrid", help="retrieval mode")
@@ -730,8 +740,10 @@ def run_cli(argv: list[str] | None = None) -> int:
 
     from src.retriever import get_retriever
 
+    from src.slm_client import build_llm_client
+
     try:
-        llm = OpenAIChatClient(args.model)
+        llm = build_llm_client(args.model, base_url=args.base_url)
     except LLMConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -756,6 +768,8 @@ def run_cli(argv: list[str] | None = None) -> int:
             trace_dir=None if args.no_trace else args.trace_dir,
         )
     )
+    if hasattr(llm, "summary"):
+        logger.info("SLM telemetry summary: %s", json.dumps(llm.summary(), ensure_ascii=False))
     print(result.output.model_dump_json(indent=2))
     return 0
 
