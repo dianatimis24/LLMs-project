@@ -11,7 +11,8 @@ Exposes two entry points wired into ``src.agent.RootCauseAgent`` and
   Enforces Pydantic ``DiagnosisOutput`` validity and runs 4 deterministic checks
   against the current ``SessionTrace``:
     1. Every cited ``rag_doc_id`` + ``section_anchor`` was retrieved in-session.
-    2. Every ``quoted_snippet`` is an exact substring of that retrieved chunk.
+    2. Every ``quoted_snippet`` is an exact substring of that retrieved chunk
+       (Markdown ``**`` / backticks and whitespace ignored, see ``snippet_in_text``).
     3. Every ``tool_citation`` matches a logged, non-error MCP call with the
        exact arguments (and ``DIAGNOSED`` answers have >=1 RAG and >=1 tool
        citation overall).
@@ -31,7 +32,7 @@ from typing import Any, Callable
 from pydantic import ValidationError
 
 from src.mcp_server import DEFAULT_ALLOWLIST_PATH, validate_remediation_command
-from src.schemas import DIAGNOSED, DiagnosisOutput, SessionTrace
+from src.schemas import DIAGNOSED, DiagnosisOutput, SessionTrace, snippet_in_text
 
 # ---------------------------------------------------------------------------
 # Input Guardrail patterns
@@ -284,7 +285,7 @@ def verify_diagnosis_output(
                         )
                     continue
 
-                if not any(cite.quoted_snippet in chunk.text for chunk in chunks):
+                if not any(snippet_in_text(cite.quoted_snippet, chunk.text) for chunk in chunks):
                     violations.append(
                         f"Claim {idx}: quoted_snippet {cite.quoted_snippet!r} is not an exact "
                         f"substring of retrieved chunk {cite.rag_doc_id}#{cite.section_anchor}."

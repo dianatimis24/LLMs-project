@@ -15,7 +15,8 @@ Metrics (all computed from the final ``DiagnosisOutput`` and the ``SessionTrace`
                                   document, covers >= 50% of the ground-truth key terms)
                                   combined with an LLM judge (correct = 1, partial = 0.5).
 2. Snippet Fidelity               % of quoted RAG snippets that are exact substrings of
-                                  a retrieved chunk with the cited doc_id + section_anchor.
+                                  a retrieved chunk with the cited doc_id + section_anchor
+                                  (Markdown marks and whitespace ignored: schemas.snippet_in_text).
 3. Attribution Precision/Recall   Cited sources (``DOC#Anchor`` and MCP tool names) vs
                                   ``expected_evidence_mapping`` (macro-averaged, in-scope).
 4. Claim Support Rate             % of claims whose citations are all valid (retrieved
@@ -77,6 +78,7 @@ from src.schemas import (  # noqa: E402
     ClaimEvidence,
     DiagnosisOutput,
     SessionTrace,
+    snippet_in_text,
 )
 
 logger = logging.getLogger("eval.grounding_eval")
@@ -165,7 +167,7 @@ def load_cases(gd_path: Path) -> dict[str, list[dict]]:
 def rag_citation_valid(citation: Any, trace: SessionTrace) -> bool:
     """The cited chunk was retrieved and the snippet is an exact substring of it."""
     chunks = trace.chunks_for(citation.rag_doc_id, citation.section_anchor)
-    return any(citation.quoted_snippet in c.text for c in chunks)
+    return any(snippet_in_text(citation.quoted_snippet, c.text) for c in chunks)
 
 
 def tool_citation_valid(citation: Any, trace: SessionTrace) -> bool:

@@ -79,6 +79,18 @@ def test_zero_shot_is_concise_without_examples_or_schema():
     assert len(p) < len(render(FEW_SHOT_STRICT_JSON)) / 4
 
 
+def test_zero_shot_describes_citations_as_objects():
+    p = render(ZERO_SHOT)
+    assert "rag_citations (a list of objects with rag_doc_id, section_anchor, quoted_snippet)" in p
+    assert "tool_citations (a list of objects with tool_name, tool_args (object), output_summary)" in p
+
+
+def test_few_shot_guides_symptom_only_inputs_and_argument_format():
+    p = render(FEW_SHOT_STRICT_JSON)
+    assert "batch search_runbooks with check_service_dependencies" in p
+    assert '"arguments" is a JSON object, not a string' in p
+
+
 # --------------------------------------------------------------------------
 # Schema injection (few_shot_strict_json)
 # --------------------------------------------------------------------------

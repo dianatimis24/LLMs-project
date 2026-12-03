@@ -319,8 +319,45 @@ def test_unknown_tool_is_rejected_without_executing_anything_and_fed_back():
     obs = observations_in(llm, 1)
     assert "unknown tool" in obs[0]["error"] and "lookup_error_code" in obs[0]["error"]
     assert backend.calls == [("lookup_error_code", {"code": "53300", "service": "OrderService"})]
-    assert [c.tool_name for c in result.trace.tool_calls] == ["lookup_error_code"]  # rejected call is not logged
+    assert [c.tool_name for c in result.trace.tool_calls] == ["lookup_error_code"]  # rejected call is not executed
     assert retriever.calls == []
+    [rejected] = result.trace.rejected  # ... but it is recorded
+    assert rejected.iteration == 1 and "unknown tool" in rejected.reason
+    assert rejected.action == tool("drop_database", database="orders")
+
+
+def test_arguments_sent_as_a_json_string_are_decoded():
+    string_args = {"tool": "lookup_error_code", "arguments": json.dumps({"code": "53300", "service": "OrderService"})}
+    string_search = {"tool": SEARCH_TOOL, "arguments": json.dumps({"query": "q"})}
+    agent, _, backend, retriever = make_agent([act(string_args, string_search), final_abstain()])
+    result = run(agent.arun(LOG))
+    assert backend.calls == [("lookup_error_code", {"code": "53300", "service": "OrderService"})]
+    assert retriever.calls == [("q", "hybrid", 3)]
+    assert result.trace.rejected == []
+
+
+def test_flat_arguments_next_to_the_tool_name_are_accepted():
+    flat_search = {"tool": SEARCH_TOOL, "query": "q"}
+    flat_lookup = {"tool": "lookup_error_code", "code": "53300", "service": "OrderService"}
+    agent, _, backend, retriever = make_agent([act(flat_search, flat_lookup), final_abstain()])
+    result = run(agent.arun(LOG))
+    assert retriever.calls == [("q", "hybrid", 3)]
+    assert backend.calls == [("lookup_error_code", {"code": "53300", "service": "OrderService"})]
+    assert result.trace.tool_calls[0].arguments == {"code": "53300", "service": "OrderService"}
+    assert result.trace.rejected == []
+
+
+def test_rejected_replies_and_actions_are_recorded_in_the_trace():
+    too_many = [search(f"q{i}") for i in range(MAX_ACTIONS_PER_ITERATION + 1)]
+    bad_final = {"thought": "x", "final": {"status": "DIAGNOSED", "proposed_root_cause": "not a list"}}
+    agent, _, _, _ = make_agent(["not json", act(*too_many), bad_final])
+    result = run(agent.arun(LOG))
+    reasons = [(r.iteration, r.reason) for r in result.trace.rejected]
+    assert reasons[0][0] == 1 and "not valid JSON" in reasons[0][1]
+    assert result.trace.rejected[0].action == "not json"
+    assert reasons[1][0] == 2 and "at most" in reasons[1][1]
+    assert reasons[2][0] == 3 and "schema" in reasons[2][1]
+    assert result.trace.termination == "invalid_output"
 
 
 @pytest.mark.parametrize(
@@ -522,6 +559,23 @@ def test_invalid_json_is_fed_back_and_the_next_iteration_can_recover():
     assert len(llm.calls) == 2
     feedback = llm.calls[1][-1]["content"]
     assert "rejected" in feedback and "not valid JSON" in feedback and "Iteration 2 of 3" in feedback
+
+
+def test_trailing_data_after_the_first_json_object_is_ignored():
+    raw = json.dumps(act(search("q"))) + "\n" + json.dumps(final_abstain())
+    assert parse_model_turn(raw).actions == [search("q")]
+    with pytest.raises(TurnError):
+        parse_model_turn('{"thought": "x", "actions": [')
+
+
+def test_openai_client_retries_overloaded_requests(monkeypatch):
+    import openai
+
+    monkeypatch.delenv("ROOTCAUSE_LLM_MAX_RETRIES", raising=False)
+    assert OpenAIChatClient("m", api_key="k", load_env=False)._client.max_retries == 6
+    monkeypatch.setenv("ROOTCAUSE_LLM_MAX_RETRIES", "2")
+    assert OpenAIChatClient("m", api_key="k", load_env=False)._client.max_retries == 2
+    assert isinstance(OpenAIChatClient("m", api_key="k", load_env=False)._client, openai.OpenAI)
 
 
 def test_invalid_json_on_every_iteration_abstains_as_invalid_output():

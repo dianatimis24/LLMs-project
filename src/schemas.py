@@ -337,6 +337,26 @@ class DiagnosisOutput(_StrictModel):
 # ---------------------------------------------------------------------------
 
 
+_MARKDOWN_MARKS = re.compile(r"[*`]")
+
+
+def normalize_snippet(text: str) -> str:
+    """Drop Markdown emphasis/code marks (``**``, backticks) and collapse whitespace.
+
+    Chunks keep the runbook Markdown, and models often quote ``**Mechanism:** `40P01` is ...``
+    as ``Mechanism: 40P01 is ...``. Only formatting is ignored; every word must still match.
+    """
+    return " ".join(_MARKDOWN_MARKS.sub("", text).split())
+
+
+def snippet_in_text(snippet: str, text: str) -> bool:
+    """``snippet`` is a verbatim substring of ``text``, ignoring Markdown marks and whitespace."""
+    if snippet in text:
+        return True
+    norm = normalize_snippet(snippet)
+    return bool(norm) and norm in normalize_snippet(text)
+
+
 class TraceChunk(_StrictModel):
     """A RAG chunk the agent saw. ``text`` is exactly what the model was shown."""
 
@@ -357,13 +377,21 @@ class TraceSearch(_StrictModel):
 
 
 class TraceToolCall(_StrictModel):
-    """One executed MCP tool call. Calls that were rejected before execution are not logged."""
+    """One executed MCP tool call. Calls rejected before execution go to ``SessionTrace.rejected``."""
 
     tool_name: str
     arguments: dict[str, Any]
     output: Any  # JSON-serialisable tool result, or the error text when ``is_error``
     is_error: bool = False
     iteration: int = Field(ge=1)
+
+
+class RejectedAction(_StrictModel):
+    """A model reply or action the agent rejected before executing anything (fed back to the model)."""
+
+    iteration: int = Field(ge=1)
+    reason: str
+    action: Any = None  # the offending action, or the start of the raw reply
 
 
 class BlockedDraft(_StrictModel):
@@ -387,6 +415,7 @@ class SessionTrace(_StrictModel):
     searches: list[TraceSearch] = Field(default_factory=list)
     tool_calls: list[TraceToolCall] = Field(default_factory=list)
     blocked_drafts: list[BlockedDraft] = Field(default_factory=list)
+    rejected: list[RejectedAction] = Field(default_factory=list)
     # "final_answer" | "iteration_cap" | "invalid_output" | "guardrail_blocked" | "error" (LLM, MCP or retriever failure)
     termination: Optional[str] = None
     final_status: Optional[Literal["DIAGNOSED", "INSUFFICIENT_EVIDENCE"]] = None

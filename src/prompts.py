@@ -139,9 +139,10 @@ def _protocol(max_iterations: int, max_actions: int, final_hint: str) -> str:
 def _zero_shot(specs: Iterable[ToolSpecLike], max_iterations: int, max_actions: int) -> str:
     fields = (
         'The "final" object has the fields: status ("DIAGNOSED" or "INSUFFICIENT_EVIDENCE"); '
-        "proposed_root_cause (a list of claims, each with claim, rag_citations [rag_doc_id, "
-        "section_anchor, quoted_snippet] and tool_citations [tool_name, tool_args, output_summary]); "
-        "confidence_note; remediation_steps (a list of strings)."
+        "proposed_root_cause (a list of claim objects, each with: claim (string); rag_citations (a list of "
+        "objects with rag_doc_id, section_anchor, quoted_snippet); tool_citations (a list of objects with "
+        "tool_name, tool_args (object), output_summary)); confidence_note (string); remediation_steps "
+        "(a list of strings)."
     )
     return "\n\n".join([
         _ROLE,
@@ -159,7 +160,7 @@ def _zero_shot(specs: Iterable[ToolSpecLike], max_iterations: int, max_actions: 
 # ---------------------------------------------------------------------------
 # few_shot_strict_json
 # ---------------------------------------------------------------------------
-_EXACT_CALLS = """# Exact action arguments (use these argument names, nothing else)
+_EXACT_CALLS = """# Exact action arguments (use these argument names, nothing else; "arguments" is a JSON object, not a string)
 - {"tool": "parse_stack_trace", "arguments": {"raw_log": "<the whole developer input>"}}
 - {"tool": "search_runbooks", "arguments": {"query": "<service> <exception class> <error code>"}}
 - {"tool": "lookup_error_code", "arguments": {"code": "<code>", "service": "<service>"}}  (the argument is "code": pass the "error_code" value returned by parse_stack_trace)
@@ -168,12 +169,12 @@ _EXACT_CALLS = """# Exact action arguments (use these argument names, nothing el
 
 _WORKFLOW = """# Workflow
 - Raw log or stack trace: in iteration 1, batch parse_stack_trace, search_runbooks (exception, error code and service in the query) and, if the log shows the code and service, lookup_error_code.
-- Natural-language symptom with no log: start with search_runbooks; call tools once you know the service or code.
+- Natural-language symptom with no log: in iteration 1, batch search_runbooks with check_service_dependencies for the service named in the input (that call is the [MCP] evidence); call lookup_error_code only for a code that appears in the input or in a chunk.
 - Use check_service_dependencies for timeouts and cascading failures, and validate_remediation_command for every command you intend to recommend."""
 
 _STRICT_RULES = """# Citation rules (checked by a deterministic guardrail)
 - Every claim is one atomic statement and carries BOTH a [RAG] citation and an [MCP] citation:
-  - [RAG] = an entry in rag_citations: rag_doc_id and section_anchor exactly as returned by search_runbooks, and quoted_snippet copied verbatim from that chunk's text (contiguous, no ellipses, no paraphrase).
+  - [RAG] = an entry in rag_citations: rag_doc_id and section_anchor exactly as returned by search_runbooks, and quoted_snippet copied verbatim from that chunk's text (one contiguous sentence or less, no ellipses, no paraphrase).
   - [MCP] = an entry in tool_citations: one of the MCP tools you called (parse_stack_trace, lookup_error_code, check_service_dependencies, validate_remediation_command), tool_args exactly the arguments you called it with, output_summary faithful to that call's output. Cite only calls that returned without error.
 - End each claim text with its tags, e.g. "... [RAG: RUNBOOK-XX-01#Root-Cause-Analysis] [MCP: lookup_error_code]".
 - search_runbooks is NOT an MCP tool: its results go only in rag_citations, never in tool_citations.

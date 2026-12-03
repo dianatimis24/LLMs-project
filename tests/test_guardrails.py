@@ -215,6 +215,18 @@ def test_output_guardrail_rejects_fabricated_snippet_inc_001_walkthrough():
     assert "during retry loops" in violations[0]
 
 
+def test_output_guardrail_ignores_markdown_marks_but_not_wording_in_snippets():
+    """Chunks keep runbook Markdown; a quote without ``**`` / backticks is still verbatim."""
+    md_text = "- **Mechanism:** `40P01` is a transient error: retrying the aborted transaction usually succeeds."
+    chunk = TraceChunk(chunk_id="RUNBOOK-PG-01::header::Root-Cause-Analysis::9", doc_id="RUNBOOK-PG-01",
+                       section_anchor="Root-Cause-Analysis", text=md_text, query="40P01", iteration=1)
+    trace = make_trace(retrieved_chunks=[chunk])
+    plain = make_diagnosed(snippet="Mechanism: 40P01 is a transient error: retrying the aborted transaction usually succeeds.")
+    assert verify_diagnosis_output(plain, trace) == []
+    reworded = make_diagnosed(snippet="Mechanism: 40P01 is a transient error: retrying the transaction usually succeeds.")
+    assert any("not an exact substring" in v for v in verify_diagnosis_output(reworded, trace))
+
+
 def test_output_guardrail_rejects_unexecuted_mismatched_or_errored_tool_calls():
     unexecuted = make_diagnosed(tool_name="check_service_dependencies", tool_args={"service_name": "OrderService"})
     v_unexec = verify_diagnosis_output(unexecuted, make_trace())
