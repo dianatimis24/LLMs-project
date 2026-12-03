@@ -336,6 +336,17 @@ def test_arguments_sent_as_a_json_string_are_decoded():
     assert result.trace.rejected == []
 
 
+def test_flat_arguments_next_to_the_tool_name_are_accepted():
+    flat_search = {"tool": SEARCH_TOOL, "query": "q"}
+    flat_lookup = {"tool": "lookup_error_code", "code": "53300", "service": "OrderService"}
+    agent, _, backend, retriever = make_agent([act(flat_search, flat_lookup), final_abstain()])
+    result = run(agent.arun(LOG))
+    assert retriever.calls == [("q", "hybrid", 3)]
+    assert backend.calls == [("lookup_error_code", {"code": "53300", "service": "OrderService"})]
+    assert result.trace.tool_calls[0].arguments == {"code": "53300", "service": "OrderService"}
+    assert result.trace.rejected == []
+
+
 def test_rejected_replies_and_actions_are_recorded_in_the_trace():
     too_many = [search(f"q{i}") for i in range(MAX_ACTIONS_PER_ITERATION + 1)]
     bad_final = {"thought": "x", "final": {"status": "DIAGNOSED", "proposed_root_cause": "not a list"}}
@@ -548,6 +559,23 @@ def test_invalid_json_is_fed_back_and_the_next_iteration_can_recover():
     assert len(llm.calls) == 2
     feedback = llm.calls[1][-1]["content"]
     assert "rejected" in feedback and "not valid JSON" in feedback and "Iteration 2 of 3" in feedback
+
+
+def test_trailing_data_after_the_first_json_object_is_ignored():
+    raw = json.dumps(act(search("q"))) + "\n" + json.dumps(final_abstain())
+    assert parse_model_turn(raw).actions == [search("q")]
+    with pytest.raises(TurnError):
+        parse_model_turn('{"thought": "x", "actions": [')
+
+
+def test_openai_client_retries_overloaded_requests(monkeypatch):
+    import openai
+
+    monkeypatch.delenv("ROOTCAUSE_LLM_MAX_RETRIES", raising=False)
+    assert OpenAIChatClient("m", api_key="k", load_env=False)._client.max_retries == 6
+    monkeypatch.setenv("ROOTCAUSE_LLM_MAX_RETRIES", "2")
+    assert OpenAIChatClient("m", api_key="k", load_env=False)._client.max_retries == 2
+    assert isinstance(OpenAIChatClient("m", api_key="k", load_env=False)._client, openai.OpenAI)
 
 
 def test_invalid_json_on_every_iteration_abstains_as_invalid_output():

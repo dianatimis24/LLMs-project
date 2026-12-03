@@ -138,6 +138,7 @@ class OpenAIChatClient:
         base_url: str | None = None,
         temperature: float = 0.0,
         timeout: float = 60.0,
+        max_retries: int | None = None,
         client: Any | None = None,
         load_env: bool = True,
     ) -> None:
@@ -160,7 +161,13 @@ class OpenAIChatClient:
         from openai import OpenAI
 
         # Local servers (Ollama) ignore the key but the SDK requires one.
-        self._client = OpenAI(api_key=api_key or "not-needed", base_url=base_url, timeout=timeout)
+        # Retry 429/5xx per request (SDK exponential backoff), so one overloaded call does not
+        # throw away the whole session. Override with ROOTCAUSE_LLM_MAX_RETRIES.
+        if max_retries is None:
+            max_retries = int(os.getenv("ROOTCAUSE_LLM_MAX_RETRIES", "6"))
+        self._client = OpenAI(
+            api_key=api_key or "not-needed", base_url=base_url, timeout=timeout, max_retries=max_retries
+        )
 
     def complete(self, messages: list[dict[str, str]]) -> str:
         response = self._client.chat.completions.create(
@@ -288,7 +295,10 @@ def parse_model_turn(raw: str) -> ModelTurn:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise TurnError(f"reply is not valid JSON ({exc.msg} at char {exc.pos})") from exc
+        if exc.msg != "Extra data":
+            raise TurnError(f"reply is not valid JSON ({exc.msg} at char {exc.pos})") from exc
+        # Some models append a second object or trailing text: keep the first JSON object.
+        data, _ = json.JSONDecoder().raw_decode(text)
     if not isinstance(data, dict):
         raise TurnError("reply must be a single JSON object")
     thought = str(data.get("thought", ""))
@@ -531,7 +541,11 @@ class RootCauseAgent:
         if not isinstance(action, dict) or not isinstance(action.get("tool"), str):
             return {"error": 'invalid action: expected {"tool": "<name>", "arguments": {...}}'}
         name = action["tool"]
-        arguments = action.get("arguments", {})
+        if "arguments" in action:
+            arguments = action["arguments"]
+        else:
+            # Flat form {"tool": "search_runbooks", "query": "..."}: the other keys are the arguments.
+            arguments = {k: v for k, v in action.items() if k not in ("tool", "thought")}
         if isinstance(arguments, str):
             # OpenAI-style function calls encode the arguments as a JSON string.
             try:
