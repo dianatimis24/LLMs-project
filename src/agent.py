@@ -58,6 +58,7 @@ from src.schemas import (
     INSUFFICIENT_EVIDENCE,
     BlockedDraft,
     DiagnosisOutput,
+    RejectedAction,
     SessionTrace,
     TraceChunk,
     TraceSearch,
@@ -419,6 +420,7 @@ class RootCauseAgent:
                 turn = parse_model_turn(raw)
             except TurnError as exc:
                 failure = ("invalid_output", f"model reply rejected: {exc}")
+                trace.rejected.append(RejectedAction(iteration=iteration, reason=str(exc), action=(raw or "")[:1000]))
                 logger.warning("[%s] iteration %d: %s", trace.session_id, iteration, exc)
                 if not is_last:
                     messages.append(self._reject_message(f"Your reply was rejected: {exc}.", iteration + 1))
@@ -430,6 +432,9 @@ class RootCauseAgent:
                 except ValidationError as exc:
                     detail = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:4])
                     failure = ("invalid_output", f"final answer is not a valid DiagnosisOutput: {detail}")
+                    trace.rejected.append(
+                        RejectedAction(iteration=iteration, reason=f"final answer does not match the schema: {detail}")
+                    )
                     logger.warning("[%s] iteration %d: %s", trace.session_id, iteration, failure[1])
                     if not is_last:
                         messages.append(
@@ -497,9 +502,9 @@ class RootCauseAgent:
         observations: list[dict[str, Any]] = []
         for index, action in enumerate(actions):
             if index >= MAX_ACTIONS_PER_ITERATION:
-                observations.append(
-                    {"error": f"skipped {len(actions) - index} action(s): at most {MAX_ACTIONS_PER_ITERATION} per iteration"}
-                )
+                reason = f"skipped {len(actions) - index} action(s): at most {MAX_ACTIONS_PER_ITERATION} per iteration"
+                trace.rejected.append(RejectedAction(iteration=iteration, reason=reason, action=actions[index:]))
+                observations.append({"error": reason})
                 break
             observations.append(await self._run_action(action, iteration, known_tools, trace))
         logger.info(
@@ -514,17 +519,31 @@ class RootCauseAgent:
     async def _run_action(
         self, action: Any, iteration: int, known_tools: set[str], trace: SessionTrace
     ) -> dict[str, Any]:
+        observation = await self._execute_action(action, iteration, known_tools, trace)
+        if "error" in observation:
+            logger.warning("[%s] iteration %d: action rejected: %s", trace.session_id, iteration, observation["error"])
+            trace.rejected.append(RejectedAction(iteration=iteration, reason=observation["error"], action=action))
+        return observation
+
+    async def _execute_action(
+        self, action: Any, iteration: int, known_tools: set[str], trace: SessionTrace
+    ) -> dict[str, Any]:
         if not isinstance(action, dict) or not isinstance(action.get("tool"), str):
             return {"error": 'invalid action: expected {"tool": "<name>", "arguments": {...}}'}
         name = action["tool"]
         arguments = action.get("arguments", {})
+        if isinstance(arguments, str):
+            # OpenAI-style function calls encode the arguments as a JSON string.
+            try:
+                arguments = json.loads(arguments)
+            except json.JSONDecodeError:
+                pass
         if not isinstance(arguments, dict):
             return {"tool": name, "error": '"arguments" must be a JSON object'}
 
         if name == SEARCH_TOOL:
             return await self._search(arguments, iteration, trace)
         if name not in known_tools:
-            logger.warning("[%s] rejected unknown tool %r", trace.session_id, name)
             return {
                 "tool": name,
                 "error": f"unknown tool; available: {', '.join(sorted(known_tools | {SEARCH_TOOL}))}",

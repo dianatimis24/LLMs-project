@@ -640,3 +640,14 @@ def test_diagnosis_output_rejects_unknown_field():
 def test_diagnosis_output_rejects_empty_confidence_note():
     with pytest.raises(ValidationError):
         DiagnosisOutput(**diagnosed_output(confidence_note=""))
+
+def test_snippet_in_text_ignores_only_markdown_marks_and_whitespace():
+    from src.schemas import normalize_snippet, snippet_in_text
+
+    text = '- **Typical symptom:** Payment authorizations fail.\n  Checkout shows "payment could not be processed".'
+    assert snippet_in_text("Typical symptom: Payment authorizations fail.", text)
+    assert snippet_in_text('fail. Checkout shows "payment could not be processed"', text)
+    assert snippet_in_text("**Typical symptom:**", text)  # exact match still works
+    assert not snippet_in_text("Typical symptom: Payments fail.", text)
+    assert not snippet_in_text("**", "plain text")  # nothing left after normalising
+    assert normalize_snippet("`40P01`  is\n **transient**") == "40P01 is transient"
