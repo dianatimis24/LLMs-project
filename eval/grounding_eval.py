@@ -691,6 +691,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--chunking", choices=["header", "naive"], default="header")
     p.add_argument("--mode", choices=["hybrid", "dense"], default="hybrid", help="retrieval mode")
     p.add_argument("--max-iterations", type=int, default=3)
+    p.add_argument("--prompt-strategy", choices=["zero_shot", "few_shot_strict_json"], default=None,
+                   help="system prompt template (default: the agent's default, few_shot_strict_json)")
     p.add_argument("--out-dir", default="results")
     p.add_argument("--from-runs", action="store_true", help="re-score saved runs only; never call the agent")
     p.add_argument("--rerun", action="store_true", help="run the agent again even when a saved run exists")
@@ -742,6 +744,7 @@ def main(argv: list[str] | None = None) -> int:
                 agent = RootCauseAgent(
                     llm, backend, get_retriever(args.chunking),
                     max_iterations=args.max_iterations, retrieval_mode=args.mode,
+                    **({"prompt_strategy": args.prompt_strategy} if args.prompt_strategy else {}),
                     guardrail=load_guardrail(args.guardrail),
                     input_guardrail=load_guardrail(args.input_guardrail),
                 )
@@ -773,6 +776,7 @@ def main(argv: list[str] | None = None) -> int:
         "chunking": args.chunking,
         "retrieval_mode": args.mode,
         "max_iterations": args.max_iterations,
+        "prompt_strategy": args.prompt_strategy or _saved_prompt_strategy(records),
         "golden_dataset": args.gd,
     }
     report = evaluate(cases, records, judge, run_info)
@@ -783,6 +787,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[{name}] " + ", ".join(f"{k}={m[k]}" for _, k in METRIC_ROWS))
     print(f"\nWrote {md_path} and {json_path}; runs in {runs_dir}")
     return 0
+
+
+def _saved_prompt_strategy(records: dict[str, RunRecord]) -> str | None:
+    """The strategy recorded in the runs' traces (one value, or None if mixed or absent)."""
+    found = {r.trace.prompt_strategy for r in records.values()}
+    return found.pop() if len(found) == 1 else None
 
 
 async def _never_run(_: str) -> Any:  # pragma: no cover - guarded by the existence check

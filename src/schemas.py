@@ -379,6 +379,7 @@ class SessionTrace(_StrictModel):
     user_input: str
     model: str
     max_iterations: int = Field(ge=1)
+    prompt_strategy: Optional[str] = None  # src.prompts strategy used for this session (RC-20)
     started_at: str
     finished_at: Optional[str] = None
     llm_calls: int = 0
