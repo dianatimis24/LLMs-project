@@ -56,6 +56,7 @@ import asyncio
 import csv
 import json
 import logging
+import re
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -130,12 +131,49 @@ def _exclude_exemplar_leakage(entries: list[dict], strategy: str) -> list[dict]:
     return [e for e in entries if e["id"] not in EXEMPLAR_CASES]
 
 
+def _exclude_training_cases(entries: list[dict], model: str) -> list[dict]:
+    """Drop ``adaptation`` cases for the fine-tuned SLM: they are its training data (RC-23 traces)."""
+    if model != "finetuned_slm":
+        return entries
+    trained = [e for e in entries if e["split"] == "adaptation"]
+    if trained:
+        logger.warning(
+            "model=finetuned_slm: excluding %d adaptation case(s); the fine-tuning traces are built from them",
+            len(trained),
+        )
+    return [e for e in entries if e["split"] != "adaptation"]
+
+
+def resolve_run_id(out_dir: Path, run_id: str | None, from_runs: bool) -> str:
+    """``--run-id`` if given; with ``--from-runs`` alone, the latest run under ``out_dir``; else a new timestamp."""
+    if run_id:
+        return run_id
+    if from_runs:
+        runs = sorted(p.name for p in out_dir.glob("*") if p.is_dir() and re.fullmatch(r"\d{8}T\d{6}Z", p.name))
+        if not runs:
+            raise FileNotFoundError(f"--from-runs: no saved runs under {out_dir}; pass --run-id")
+        logger.info("--from-runs: re-scoring the latest run %s", runs[-1])
+        return runs[-1]
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
 # ---------------------------------------------------------------------------
 # 1. Tool-Calling Accuracy
 # ---------------------------------------------------------------------------
+def _normalize_arg(value: Any) -> Any:
+    """Collapse whitespace in string arguments: a log pasted back with other indentation is the same log."""
+    if isinstance(value, str):
+        return " ".join(value.split())
+    if isinstance(value, dict):
+        return {k: _normalize_arg(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_normalize_arg(v) for v in value]
+    return value
+
+
 def _canonical_args(arguments: dict[str, Any]) -> str:
-    """Stable string key for an ``arguments`` dict, so equal dicts compare equal."""
-    return json.dumps(arguments, sort_keys=True, ensure_ascii=False, default=str)
+    """Stable string key for an ``arguments`` dict, so equal dicts compare equal (whitespace-insensitive)."""
+    return json.dumps(_normalize_arg(arguments), sort_keys=True, ensure_ascii=False, default=str)
 
 
 def score_tool_calls(entry: dict, trace: SessionTrace) -> dict[str, Any]:
@@ -409,7 +447,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--judge-base-url", help="OpenAI-compatible endpoint for the judge")
     p.add_argument("--no-judge", action="store_true", help="deterministic rubric only, no judge calls")
     p.add_argument("--out-dir", default="results/runs")
-    p.add_argument("--run-id", default=None, help="subfolder name under --out-dir (default: a UTC timestamp)")
+    p.add_argument("--run-id", default=None,
+                   help="subfolder name under --out-dir (default: a new UTC timestamp; with --from-runs, the latest run)")
     p.add_argument("--from-runs", action="store_true", help="re-score saved runs only; never call the agent")
     p.add_argument("--rerun", action="store_true", help="run the agent again even when a saved run exists")
     p.add_argument("--rpm", type=float, help="max LLM requests per minute, shared across strategies and the judge")
@@ -471,9 +510,17 @@ def main(argv: list[str] | None = None) -> int:
     entry_by_id = {e["id"]: e for e in all_entries}
 
     strategies = args.prompt_strategy
+    all_entries = _exclude_training_cases(all_entries, args.model)
+    if not all_entries:
+        print(f"No held-out entries left to evaluate {args.model!r} on", file=sys.stderr)
+        return 1
     entries_by_strategy = {s: _exclude_exemplar_leakage(all_entries, s) for s in strategies}
 
-    run_id = args.run_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    try:
+        run_id = resolve_run_id(Path(args.out_dir), args.run_id, args.from_runs)
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     run_dir = Path(args.out_dir) / run_id
 
     limiter = RateLimiter(args.rpm) if args.rpm else None
@@ -509,7 +556,7 @@ def main(argv: list[str] | None = None) -> int:
         strategy_cases[strategy] = cases
         strategy_metrics[strategy] = aggregate_full(cases)
 
-    out_dir = Path(args.out_dir)
+    out_dir = run_dir  # one folder per run: summaries next to the raw traces they were computed from
     write_per_case_csv(out_dir / "per_case.csv", strategy_cases, entry_by_id)
     write_summary_csv(out_dir / "summary.csv", strategy_metrics)
 
