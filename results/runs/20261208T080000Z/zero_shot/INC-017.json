@@ -1,0 +1,160 @@
+{
+  "case_id": "INC-017",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: final answer is not a valid DiagnosisOutput: proposed_root_cause.1: Input should be a valid dictionary or instance of ClaimEvidence; confidence_note: Field required. Evidence gathered: 3 retrieved chunk(s), 3 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "9a0e8899c150",
+    "user_input": "2026-11-15T09:12:44.031Z ERROR [ShippingService] [shipping-consumer-1] o.a.k.c.c.KafkaConsumer - Failed to poll order-events\norg.apache.kafka.common.errors.RecordDeserializationException: Error deserializing key/value for partition order-events-7 at offset 884213. If needed, please seek past the record to continue consumption.\nCaused by: org.apache.avro.AvroTypeException: Found null, expecting string (field: shipping_address.postal_code)\n\tat org.apache.avro.io.ResolvingDecoder.doAction(ResolvingDecoder.java:308)\n\tat io.confluent.kafka.serializers.KafkaAvroDeserializer.deserialize(KafkaAvroDeserializer.java:59)\n2026-11-15T09:12:44.538Z ERROR [ShippingService] [shipping-consumer-1] o.a.k.c.c.KafkaConsumer - Failed to poll order-events (partition order-events-7, offset 884213)\n2026-11-15T09:12:45.041Z ERROR [ShippingService] [shipping-consumer-1] o.a.k.c.c.KafkaConsumer - Failed to poll order-events (partition order-events-7, offset 884213)",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-08T08:01:12.705415+00:00",
+    "finished_at": "2026-12-08T08:01:25.821468+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "PM-2026-02::header::Common-Error-Signatures::1",
+        "doc_id": "PM-2026-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Deserialization Error Repeating on One Offset  \n```text\norg.apache.kafka.common.errors.RecordDeserializationException: Error deserializing key/value for partition\norder-events-7 at offset 884213. If needed, please seek past the record to continue consumption.\nCaused by: org.apache.avro.AvroTypeException: Found null, expecting string (field: shipping_address.postal_code)\nat ShippingService.consumer.poll()\n```  \n- **Observed:** The same offset (884213) appeared in the logs thousands of times.\n- **Observed:** Lag on partition 7 grew steadily while all other partitions stayed near zero.",
+        "query": "RecordDeserializationException shipping_address.postal_code",
+        "iteration": 2
+      },
+      {
+        "chunk_id": "PM-2026-02::header::Root-Cause-Analysis::2",
+        "doc_id": "PM-2026-02",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Producer Schema Change Without Compatibility Check  \nAn OrderService release made `shipping_address.postal_code` optional to support countries without postal codes, and started sending `null` for it. ShippingService still used the old schema, in which the field is a required string. The schema registry's compatibility mode was set to `NONE`, so the incompatible change was accepted.  \n### Deserialization Errors Bypassed the Dead Letter Queue  \nShippingService had a dead letter queue (`order-events.dlq`), but it was only used for errors raised inside the message handler. Deserialization fails earlier, inside `poll()`, so the consumer retried the same record indefinitely and never moved past it. The record became a \"poison pill\" for the whole partition.",
+        "query": "RecordDeserializationException shipping_address.postal_code",
+        "iteration": 2
+      },
+      {
+        "chunk_id": "PM-2026-02::header::Playbook-Remediation::3",
+        "doc_id": "PM-2026-02",
+        "section_anchor": "Playbook-Remediation",
+        "text": "## Playbook Remediation  \n### Immediate Mitigation  \n1. A hotfix of ShippingService wrapped deserialization so failing records are sent to `order-events.dlq` and consumption continues. It was rolled out with:  \n```bash\nkubectl rollout restart deployment/shipping-service -n fulfillment\nkubectl rollout status deployment/shipping-service -n fulfillment\n```  \n2. Recovery was tracked until lag on partition 7 returned to zero:  \n```bash\nkafka-consumer-groups --describe --bootstrap-server kafka:9092 --group shipping-service\n```  \n3. The 41 records in the DLQ were replayed after ShippingService was updated to the new schema.  \n### Follow-up Actions  \n1. Set schema registry compatibility for `order-events` to `BACKWARD`, so producers cannot publish changes that break existing consumers.\n2. Route deserialization errors to the DLQ in all consumers, not only handler errors.\n3. Alert when a single partition's lag grows for 10 minutes while others stay flat.",
+        "query": "RecordDeserializationException shipping_address.postal_code",
+        "iteration": 2
+      }
+    ],
+    "searches": [
+      {
+        "query": "RecordDeserializationException shipping_address.postal_code",
+        "iteration": 2,
+        "refs": [
+          "PM-2026-02#Common-Error-Signatures",
+          "PM-2026-02#Root-Cause-Analysis",
+          "PM-2026-02#Playbook-Remediation"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-15T09:12:44.031Z ERROR [ShippingService] [shipping-consumer-1] o.a.k.c.c.KafkaConsumer - Failed to poll order-events\norg.apache.kafka.common.errors.RecordDeserializationException: Error deserializing key/value for partition order-events-7 at offset 884213. If needed, please seek past the record to continue consumption.\nCaused by: org.apache.avro.AvroTypeException: Found null, expecting string (field: shipping_address.postal_code)\nat org.apache.avro.io.ResolvingDecoder.doAction(ResolvingDecoder.java:308)\nat io.confluent.kafka.serializers.KafkaAvroDeserializer.deserialize(KafkaAvroDeserializer.java:59)"
+        },
+        "output": {
+          "exception_class": "org.apache.kafka.common.errors.RecordDeserializationException",
+          "service": "ShippingService",
+          "failing_file": "ResolvingDecoder.java:308",
+          "method": "doAction",
+          "error_code": "RecordDeserializationException"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "RecordDeserializationException",
+          "service": "ShippingService"
+        },
+        "output": {
+          "status": "found",
+          "category": "Message Schema Error",
+          "severity": "SEV-2",
+          "owner": "Fulfillment-Team",
+          "configured_limits": {
+            "partitions": 12,
+            "dlq_topic": "order-events.dlq"
+          }
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "ShippingService"
+        },
+        "output": [
+          {
+            "service": "Kafka",
+            "relationship": "depends_on",
+            "call_type": "async",
+            "timeout_ms": null
+          }
+        ],
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [
+      {
+        "iteration": 3,
+        "reason": "final answer does not match the schema: proposed_root_cause.1: Input should be a valid dictionary or instance of ClaimEvidence; confidence_note: Field required",
+        "action": null
+      }
+    ],
+    "termination": "invalid_output",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 49,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 3740.3,
+      "prompt_tokens": 942,
+      "completion_tokens": 259,
+      "total_tokens": 1201,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1008
+    },
+    {
+      "step": 50,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2082.26,
+      "prompt_tokens": 1576,
+      "completion_tokens": 139,
+      "total_tokens": 1715,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 610
+    },
+    {
+      "step": 51,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 7268.77,
+      "prompt_tokens": 2578,
+      "completion_tokens": 480,
+      "total_tokens": 3058,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 2108
+    }
+  ]
+}

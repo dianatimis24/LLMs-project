@@ -1,0 +1,197 @@
+{
+  "case_id": "INC-024",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: DIAGNOSED answer must include at least one valid MCP tool citation across proposed_root_cause.. Evidence gathered: 3 retrieved chunk(s), 3 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "52a6d13602ef",
+    "user_input": "Every InventoryService pod restarted at the same time about 10 minutes ago. The events say the liveness probe timed out, not connection refused. InventoryDB latency has been high since then. Why did all pods restart together?",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-08T08:02:36.080250+00:00",
+    "finished_at": "2026-12-08T08:02:46.302204+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-INFRA-02::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-INFRA-02",
+        "section_anchor": "Service-Overview",
+        "text": "# CrashLoopBackOff from Liveness Probe Failure in InventoryService  \n## Service Overview  \nInventoryService, owned by Inventory-Team, answers stock-level queries for OrderService and reads from `InventoryDB`. Its liveness probe calls `GET /healthz` with `initialDelaySeconds: 10`, `periodSeconds: 5`, and `failureThreshold: 3`, so a container that does not answer within about 25 seconds of starting is killed and restarted.",
+        "query": "LIVENESS_PROBE_TIMEOUT InventoryDB high latency",
+        "iteration": 2
+      },
+      {
+        "chunk_id": "RUNBOOK-INFRA-02::header::Root-Cause-Analysis::2",
+        "doc_id": "RUNBOOK-INFRA-02",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Liveness Probe Fires Before Startup Completes  \n- **Mechanism:** The new release loads the full SKU catalog into memory at startup, which takes about 45 seconds. The HTTP server only starts listening after loading, so the liveness probe gets `connection refused` and the kubelet kills the container at about 25 seconds. The next start fails the same way, and Kubernetes backs off between restarts.\n- **How to confirm:** Events show liveness failures with `connection refused`, and the previous container's logs stop during startup:  \n```bash\nkubectl describe pod inventory-service-6d9f8c7b5-x2k4p -n inventory\nkubectl logs inventory-service-6d9f8c7b5-x2k4p -n inventory --previous --tail=30\n```  \n### Liveness Probe Checks a Downstream Dependency  \n- **Mechanism:** `/healthz` also queries `InventoryDB`. When the database is slow, every pod fails liveness at once and all of them restart together, turning a database slowdown into a full outage.\n- **How to confirm:** Liveness failures show timeouts rather than `connection refused`, across all pods at the same time.",
+        "query": "LIVENESS_PROBE_TIMEOUT InventoryDB high latency",
+        "iteration": 2
+      },
+      {
+        "chunk_id": "RUNBOOK-INFRA-02::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-INFRA-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Liveness Probe Failed and Back-off Restarting  \n```text\n$ kubectl get pods -n inventory\nNAME                                 READY   STATUS             RESTARTS   AGE\ninventory-service-6d9f8c7b5-x2k4p    0/1     CrashLoopBackOff   6          9m\n\nEvents:\nWarning  Unhealthy  Liveness probe failed: Get \"http://10.2.3.4:8080/healthz\": dial tcp 10.2.3.4:8080: connect: connection refused\nNormal   Killing    Container inventory failed liveness probe, will be restarted\nWarning  BackOff    Back-off restarting failed container inventory in pod inventory-service-6d9f8c7b5-x2k4p\n```  \n- **Error code:** `CrashLoopBackOff`\n- **Typical symptom:** After a deploy, new pods never become ready. Last state shows `Exit Code: 143` (stopped with `SIGTERM` by the kubelet), which distinguishes probe kills from crashes (`1`) and memory kills (`137`, see RUNBOOK-INFRA-01).",
+        "query": "LIVENESS_PROBE_TIMEOUT InventoryDB high latency",
+        "iteration": 2
+      }
+    ],
+    "searches": [
+      {
+        "query": "LIVENESS_PROBE_TIMEOUT InventoryDB high latency",
+        "iteration": 2,
+        "refs": [
+          "RUNBOOK-INFRA-02#Service-Overview",
+          "RUNBOOK-INFRA-02#Root-Cause-Analysis",
+          "RUNBOOK-INFRA-02#Common-Error-Signatures"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2023-04-05 14:30:00,000 INFO liveness probe for InventoryService timed out."
+        },
+        "output": {
+          "exception_class": null,
+          "service": "InventoryService",
+          "failing_file": null,
+          "method": null,
+          "error_code": null
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "LIVENESS_PROBE_TIMEOUT",
+          "service": "InventoryService"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "InventoryService"
+        },
+        "output": [
+          {
+            "service": "InventoryDB",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 2000
+          },
+          {
+            "service": "OrderService",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 2000
+          }
+        ],
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [
+      {
+        "iteration": 3,
+        "draft": {
+          "status": "DIAGNOSED",
+          "proposed_root_cause": [
+            {
+              "claim": "The root cause is a slow InventoryDB, causing the liveness probe to time out and all InventoryService pods to restart together.",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "RUNBOOK-INFRA-02",
+                  "section_anchor": "Root-Cause-Analysis",
+                  "quoted_snippet": "- **Mechanism:** `/healthz` also queries `InventoryDB`. When the database is slow, every pod fails liveness at once and all of them restart together, turning a database slowdown into a full outage."
+                }
+              ],
+              "tool_citations": []
+            },
+            {
+              "claim": "InventoryDB latency has been high, which is consistent with the root cause being a slow database.",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "RUNBOOK-INFRA-02",
+                  "section_anchor": "Root-Cause-Analysis",
+                  "quoted_snippet": "- **Mechanism:** `/healthz` also queries `InventoryDB`. When the database is slow, every pod fails liveness at once and all of them restart together, turning a database slowdown into a full outage."
+                }
+              ],
+              "tool_citations": []
+            }
+          ],
+          "confidence_note": "The evidence strongly supports the root cause being a slow InventoryDB, as it directly correlates with the liveness probe failures and the simultaneous restarts of all pods.",
+          "remediation_steps": [
+            "Monitor and optimize InventoryDB performance to reduce latency.",
+            "Implement a more robust liveness probe that can handle database delays without immediately failing the pod.",
+            "Consider adding a readiness probe to InventoryService to better handle database delays."
+          ]
+        },
+        "violations": [
+          "DIAGNOSED answer must include at least one valid MCP tool citation across proposed_root_cause."
+        ]
+      }
+    ],
+    "rejected": [],
+    "termination": "guardrail_blocked",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 70,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2459.81,
+      "prompt_tokens": 689,
+      "completion_tokens": 174,
+      "total_tokens": 863,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 742
+    },
+    {
+      "step": 71,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1493.61,
+      "prompt_tokens": 1145,
+      "completion_tokens": 100,
+      "total_tokens": 1245,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 476
+    },
+    {
+      "step": 72,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 6249.47,
+      "prompt_tokens": 2124,
+      "completion_tokens": 415,
+      "total_tokens": 2539,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1880
+    }
+  ]
+}

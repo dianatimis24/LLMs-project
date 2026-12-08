@@ -35,6 +35,9 @@ DEFAULT_FINETUNED_SLM_MODEL = "rootcause-qwen2.5-7b-ft"
 DEFAULT_SLM_API_KEY = "ollama"
 DEFAULT_SLM_TIMEOUT = 120.0
 DEFAULT_MAX_JSON_RETRIES = 2
+# Output cap per reply. Without it Qwen in JSON mode can generate until the request times out;
+# normal ReAct replies stay under ~1000 tokens.
+DEFAULT_SLM_MAX_TOKENS = 1536
 
 _XML_TOOL_CALL_RE = re.compile(
     r"<tool_call>\s*(\{.*?\})\s*</tool_call>",
@@ -354,6 +357,7 @@ class SLMClient:
             "model": self.model,
             "messages": messages,
             "temperature": self.temperature,
+            "max_tokens": DEFAULT_SLM_MAX_TOKENS,
         }
         if self._openai_tools:
             kwargs["tools"] = self._openai_tools

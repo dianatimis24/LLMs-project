@@ -1,0 +1,195 @@
+{
+  "case_id": "INC-028",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: Claim 1: quoted_snippet 'The HTTP server only starts listening after loading, so the liveness probe gets `connection refused`, and the kubelet kills the container at about 25 seconds.' is not an exact substring of retrieved chunk RUNBOOK-INFRA-02#Root-Cause-Analysis.; DIAGNOSED answer must include at least one valid MCP tool citation across proposed_root_cause.. Evidence gathered: 3 retrieved chunk(s), 3 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "7cb8d245ad4d",
+    "user_input": "Container inventory failed liveness probe, will be restarted\nLast State: Terminated, Exit Code: 143\nWarning Unhealthy Liveness probe failed: Get \"http://10.2.3.4:8080/healthz\": dial tcp 10.2.3.4:8080: connect: connection refused\nBack-off restarting failed container inventory in pod inventory-service-6d9f8c7b5-x2k4p",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-08T08:03:14.011723+00:00",
+    "finished_at": "2026-12-08T08:03:24.396462+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-INFRA-02::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-INFRA-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Liveness Probe Failed and Back-off Restarting  \n```text\n$ kubectl get pods -n inventory\nNAME                                 READY   STATUS             RESTARTS   AGE\ninventory-service-6d9f8c7b5-x2k4p    0/1     CrashLoopBackOff   6          9m\n\nEvents:\nWarning  Unhealthy  Liveness probe failed: Get \"http://10.2.3.4:8080/healthz\": dial tcp 10.2.3.4:8080: connect: connection refused\nNormal   Killing    Container inventory failed liveness probe, will be restarted\nWarning  BackOff    Back-off restarting failed container inventory in pod inventory-service-6d9f8c7b5-x2k4p\n```  \n- **Error code:** `CrashLoopBackOff`\n- **Typical symptom:** After a deploy, new pods never become ready. Last state shows `Exit Code: 143` (stopped with `SIGTERM` by the kubelet), which distinguishes probe kills from crashes (`1`) and memory kills (`137`, see RUNBOOK-INFRA-01).",
+        "query": "inventory liveness probe 143 connection refused",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-INFRA-02::header::Root-Cause-Analysis::2",
+        "doc_id": "RUNBOOK-INFRA-02",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Liveness Probe Fires Before Startup Completes  \n- **Mechanism:** The new release loads the full SKU catalog into memory at startup, which takes about 45 seconds. The HTTP server only starts listening after loading, so the liveness probe gets `connection refused` and the kubelet kills the container at about 25 seconds. The next start fails the same way, and Kubernetes backs off between restarts.\n- **How to confirm:** Events show liveness failures with `connection refused`, and the previous container's logs stop during startup:  \n```bash\nkubectl describe pod inventory-service-6d9f8c7b5-x2k4p -n inventory\nkubectl logs inventory-service-6d9f8c7b5-x2k4p -n inventory --previous --tail=30\n```  \n### Liveness Probe Checks a Downstream Dependency  \n- **Mechanism:** `/healthz` also queries `InventoryDB`. When the database is slow, every pod fails liveness at once and all of them restart together, turning a database slowdown into a full outage.\n- **How to confirm:** Liveness failures show timeouts rather than `connection refused`, across all pods at the same time.",
+        "query": "inventory liveness probe 143 connection refused",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-INFRA-02::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-INFRA-02",
+        "section_anchor": "Service-Overview",
+        "text": "# CrashLoopBackOff from Liveness Probe Failure in InventoryService  \n## Service Overview  \nInventoryService, owned by Inventory-Team, answers stock-level queries for OrderService and reads from `InventoryDB`. Its liveness probe calls `GET /healthz` with `initialDelaySeconds: 10`, `periodSeconds: 5`, and `failureThreshold: 3`, so a container that does not answer within about 25 seconds of starting is killed and restarted.",
+        "query": "inventory liveness probe 143 connection refused",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "inventory liveness probe 143 connection refused",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-INFRA-02#Common-Error-Signatures",
+          "RUNBOOK-INFRA-02#Root-Cause-Analysis",
+          "RUNBOOK-INFRA-02#Service-Overview"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "Container inventory failed liveness probe, will be restarted\nLast State: Terminated, Exit Code: 143\nWarning Unhealthy Liveness probe failed: Get \"http://10.2.3.4:8080/healthz\": dial tcp 10.2.3.4:8080: connect: connection refused\nBack-off restarting failed container inventory in pod inventory-service-6d9f8c7b5-x2k4p"
+        },
+        "output": {
+          "exception_class": null,
+          "service": "InventoryService",
+          "failing_file": null,
+          "method": null,
+          "error_code": null
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "InventoryService"
+        },
+        "output": [
+          {
+            "service": "InventoryDB",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 2000
+          },
+          {
+            "service": "OrderService",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 2000
+          }
+        ],
+        "is_error": false,
+        "iteration": 2
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "kubectl edit deployment/inventory-service -n inventory"
+        },
+        "output": {
+          "allowed": false,
+          "reason": "Denied: command does not start with any allowlisted prefix (default deny).",
+          "matched_rule": null
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [
+      {
+        "iteration": 3,
+        "draft": {
+          "status": "DIAGNOSED",
+          "proposed_root_cause": [
+            {
+              "claim": "The liveness probe failure is due to the container not being fully initialized when the probe is triggered.",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "RUNBOOK-INFRA-02",
+                  "section_anchor": "Root-Cause-Analysis",
+                  "quoted_snippet": "The HTTP server only starts listening after loading, so the liveness probe gets `connection refused`, and the kubelet kills the container at about 25 seconds."
+                }
+              ],
+              "tool_citations": []
+            },
+            {
+              "claim": "The liveness probe is checking a downstream dependency, and when the database is slow, all pods fail simultaneously.",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "RUNBOOK-INFRA-02",
+                  "section_anchor": "Root-Cause-Analysis",
+                  "quoted_snippet": "When the database is slow, every pod fails liveness at once and all of them restart together, turning a database slowdown into a full outage."
+                }
+              ],
+              "tool_citations": []
+            }
+          ],
+          "confidence_note": "High confidence based on the runbook and service dependency information.",
+          "remediation_steps": [
+            "Monitor the database performance to ensure it can handle the load during startup.",
+            "Adjust the liveness probe settings to allow more time for the container to initialize.",
+            "Implement a readiness probe to ensure the container is fully initialized before marking it as ready."
+          ]
+        },
+        "violations": [
+          "Claim 1: quoted_snippet 'The HTTP server only starts listening after loading, so the liveness probe gets `connection refused`, and the kubelet kills the container at about 25 seconds.' is not an exact substring of retrieved chunk RUNBOOK-INFRA-02#Root-Cause-Analysis.",
+          "DIAGNOSED answer must include at least one valid MCP tool citation across proposed_root_cause."
+        ]
+      }
+    ],
+    "rejected": [],
+    "termination": "guardrail_blocked",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 82,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2738.83,
+      "prompt_tokens": 745,
+      "completion_tokens": 194,
+      "total_tokens": 939,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 692
+    },
+    {
+      "step": 83,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2147.19,
+      "prompt_tokens": 1933,
+      "completion_tokens": 128,
+      "total_tokens": 2061,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 601
+    },
+    {
+      "step": 84,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 5480.85,
+      "prompt_tokens": 2296,
+      "completion_tokens": 375,
+      "total_tokens": 2671,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1694
+    }
+  ]
+}

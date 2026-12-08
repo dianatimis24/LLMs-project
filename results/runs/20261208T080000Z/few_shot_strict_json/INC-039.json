@@ -1,0 +1,111 @@
+{
+  "case_id": "INC-039",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "No relevant runbook or error code was found for this OAuth2AuthenticationException in AuthService. The error message suggests a security issue related to token reuse, but we cannot provide a specific root cause without more evidence.",
+    "remediation_steps": [
+      "Review the OAuth2 configuration and token management practices to ensure that refresh tokens are not being reused.",
+      "Check the logs for any suspicious activities related to token usage.",
+      "Escalate to the security team for further investigation."
+    ]
+  },
+  "trace": {
+    "session_id": "bc303c423a58",
+    "user_input": "2026-11-15T13:27:50.044Z WARN  [AuthService] [oauth-token-7] token endpoint rejected refresh request client_id=mobile-app\norg.springframework.security.oauth2.core.OAuth2AuthenticationException: [invalid_grant] Refresh token reuse detected, revoking token family\n\tat com.rootcause.auth.token.RefreshTokenService.rotate(RefreshTokenService.java:131)\n\tat com.rootcause.auth.web.TokenController.refresh(TokenController.java:74)\n2026-11-15T13:27:50.047Z INFO  [AuthService] [oauth-token-7] revoked 3 refresh tokens for user_id=u-90412",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-08T08:19:37.039215+00:00",
+    "finished_at": "2026-12-08T08:19:44.886520+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [],
+    "searches": [
+      {
+        "query": "AuthService OAuth2AuthenticationException invalid_grant refresh token reuse detected",
+        "iteration": 1,
+        "refs": []
+      },
+      {
+        "query": "AuthService OAuth2AuthenticationException token reuse detected",
+        "iteration": 2,
+        "refs": []
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-15T13:27:50.044Z WARN  [AuthService] [oauth-token-7] token endpoint rejected refresh request client_id=mobile-app\norg.springframework.security.oauth2.core.OAuth2AuthenticationException: [invalid_grant] Refresh token reuse detected, revoking token family\n\tat com.rootcause.auth.token.RefreshTokenService.rotate(RefreshTokenService.java:131)\n\tat com.rootcause.auth.web.TokenController.refresh(TokenController.java:74)\n2026-11-15T13:27:50.047Z INFO  [AuthService] [oauth-token-7] revoked 3 refresh tokens for user_id=u-90412"
+        },
+        "output": {
+          "exception_class": "org.springframework.security.oauth2.core.OAuth2AuthenticationException",
+          "service": "AuthService",
+          "failing_file": "RefreshTokenService.java:131",
+          "method": "rotate",
+          "error_code": null
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "invalid_grant",
+          "service": "AuthService"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 91,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 3805.69,
+      "prompt_tokens": 4168,
+      "completion_tokens": 251,
+      "total_tokens": 4419,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 957
+    },
+    {
+      "step": 92,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1371.68,
+      "prompt_tokens": 4825,
+      "completion_tokens": 75,
+      "total_tokens": 4900,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 359
+    },
+    {
+      "step": 93,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2641.96,
+      "prompt_tokens": 5024,
+      "completion_tokens": 171,
+      "total_tokens": 5195,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 850
+    }
+  ]
+}

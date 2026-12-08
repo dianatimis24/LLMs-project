@@ -1,0 +1,140 @@
+{
+  "case_id": "INC-016",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: Claim 1: quoted_snippet 'Consumer settings: `max.poll.interval.ms = 300000` (5 minutes), manual offset commits after each batch.' is not an exact substring of retrieved chunk RUNBOOK-KAFKA-01#Service-Overview.; DIAGNOSED answer must include at least one valid MCP tool citation across proposed_root_cause.. Evidence gathered: 1 retrieved chunk(s), 2 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "370f2651bdbd",
+    "user_input": "Customers are receiving the same order confirmation email three or four times, and lag on the notification-service consumer group keeps growing. The group seems to rebalance every few minutes. The email provider's status page shows degraded latency today. Why is this happening?",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-08T08:01:05.243718+00:00",
+    "finished_at": "2026-12-08T08:01:12.704955+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-KAFKA-01::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-KAFKA-01",
+        "section_anchor": "Service-Overview",
+        "text": "# Kafka Consumer Rebalance Loop in NotificationService  \n## Service Overview  \nNotificationService consumes the `order-events` topic (12 partitions) in the consumer group `notification-service` and sends order confirmation emails through an external email provider. Consumer settings: `max.poll.records = 500`, `max.poll.interval.ms = 300000` (5 minutes), manual offset commits after each batch.",
+        "query": "notification-service consumer group rebalance email provider latency degraded",
+        "iteration": 2
+      }
+    ],
+    "searches": [
+      {
+        "query": "notification-service consumer group rebalance email provider latency degraded",
+        "iteration": 2,
+        "refs": [
+          "RUNBOOK-KAFKA-01#Service-Overview"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "notification-service"
+        },
+        "output": [],
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "EMAIL_PROVIDER_LATENCY_DEGRADED",
+          "service": "email-service"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [
+      {
+        "iteration": 3,
+        "draft": {
+          "status": "DIAGNOSED",
+          "proposed_root_cause": [
+            {
+              "claim": "The notification-service is processing messages too slowly, leading to frequent rebalances and the email provider's degraded latency.",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "RUNBOOK-KAFKA-01",
+                  "section_anchor": "Service-Overview",
+                  "quoted_snippet": "Consumer settings: `max.poll.interval.ms = 300000` (5 minutes), manual offset commits after each batch."
+                }
+              ],
+              "tool_citations": []
+            }
+          ],
+          "confidence_note": "The evidence suggests that the notification-service is not able to process the messages within the `max.poll.interval.ms` setting, leading to frequent rebalances and the email provider's degraded latency.",
+          "remediation_steps": [
+            "Increase the `max.poll.interval.ms` setting to allow more time for message processing.",
+            "Optimize the notification-service to process messages more efficiently."
+          ]
+        },
+        "violations": [
+          "Claim 1: quoted_snippet 'Consumer settings: `max.poll.interval.ms = 300000` (5 minutes), manual offset commits after each batch.' is not an exact substring of retrieved chunk RUNBOOK-KAFKA-01#Service-Overview.",
+          "DIAGNOSED answer must include at least one valid MCP tool citation across proposed_root_cause."
+        ]
+      }
+    ],
+    "rejected": [],
+    "termination": "guardrail_blocked",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 46,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1651.54,
+      "prompt_tokens": 693,
+      "completion_tokens": 115,
+      "total_tokens": 808,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 543
+    },
+    {
+      "step": 47,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1729.01,
+      "prompt_tokens": 938,
+      "completion_tokens": 120,
+      "total_tokens": 1058,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 621
+    },
+    {
+      "step": 48,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 4058.58,
+      "prompt_tokens": 1297,
+      "completion_tokens": 282,
+      "total_tokens": 1579,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1275
+    }
+  ]
+}

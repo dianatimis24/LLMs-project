@@ -1,0 +1,215 @@
+{
+  "case_id": "INC-033",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: Claim 1: quoted_snippet 'Deadline Exceeded in PaymentGateway' is not an exact substring of retrieved chunk RUNBOOK-API-01#Common-Error-Signatures.. Evidence gathered: 3 retrieved chunk(s), 4 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "a1d3e7ea5f3d",
+    "user_input": "2026-11-14T12:10:51.204Z INFO  [PaymentGateway] [authorize-worker-5] Authorize ok order_id=ORD-51207 upstream=fraud-detection-service-6b8d4f7c9-2xk8m latency_ms=212\n2026-11-14T12:10:53.870Z ERROR [PaymentGateway] [authorize-worker-9] Authorize failed order_id=ORD-51233 upstream=fraud-detection-service-6b8d4f7c9-q7w4z pod_age=41s after 2000ms\n2026-11-14T12:10:53.871Z WARN  [PaymentGateway] [authorize-worker-9] retrying Authorize order_id=ORD-51233 (retry 1/3)\n2026-11-14T12:10:54.402Z INFO  [PaymentGateway] [authorize-worker-2] Authorize ok order_id=ORD-51236 upstream=fraud-detection-service-6b8d4f7c9-7hd5c latency_ms=187\n2026-11-14T12:10:55.915Z ERROR [PaymentGateway] [authorize-worker-9] Authorize failed order_id=ORD-51233 upstream=fraud-detection-service-6b8d4f7c9-n2m9t pod_age=38s after 2000ms\ngrpc._channel._InactiveRpcError: <_InactiveRpcError of RPC that terminated with:\n\tstatus = StatusCode.DEADLINE_EXCEEDED\n\tdetails = \"Deadline Exceeded\"\n>\n\tat PaymentGatewayClient.Authorize()\n2026-11-14T12:10:55.916Z WARN  [PaymentGateway] [authorize-worker-9] retrying Authorize order_id=ORD-51233 (retry 2/3)",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-08T08:17:33.650925+00:00",
+    "finished_at": "2026-12-08T08:18:14.896051+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-API-01::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-API-01",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Inactive RPC Error with Deadline Exceeded  \n```text\ngrpc._channel._InactiveRpcError: <_InactiveRpcError of RPC that terminated with:\nstatus = StatusCode.DEADLINE_EXCEEDED\ndetails = \"Deadline Exceeded\"\ndebug_error_string = \"UNKNOWN:Deadline Exceeded {grpc_status:4}\"\n>\nat PaymentGatewayClient.Authorize()\n```  \n- **Error code:** `DEADLINE_EXCEEDED` (gRPC status code `4`)\n- **Exception class:** `grpc._channel._InactiveRpcError`\n- **Typical symptom:** Payment authorizations fail or take exactly about 2 seconds before failing. Checkout shows \"payment could not be processed\".",
+        "query": "PaymentGateway Authorize grpc._channel._InactiveRpcError DEADLINE_EXCEEDED",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-API-01::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-API-01",
+        "section_anchor": "Service-Overview",
+        "text": "# gRPC DEADLINE_EXCEEDED in PaymentGateway  \n## Service Overview  \nPaymentGateway, owned by Payments-Team, authorizes card payments for OrderService. Before each authorization it makes a synchronous gRPC call to FraudDetectionService with a deadline of 2000 ms. It writes the result to LedgerDB asynchronously. If a gRPC call does not complete before its deadline, the client cancels it and raises `DEADLINE_EXCEEDED`.",
+        "query": "PaymentGateway Authorize grpc._channel._InactiveRpcError DEADLINE_EXCEEDED",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "PM-2026-04::header::Common-Error-Signatures::1",
+        "doc_id": "PM-2026-04",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Deadline Exceeded in PaymentGateway  \n```text\ngrpc._channel._InactiveRpcError: <_InactiveRpcError of RPC that terminated with:\nstatus = StatusCode.DEADLINE_EXCEEDED\ndetails = \"Deadline Exceeded\"\n>\nat PaymentGatewayClient.Authorize()\n```  \n- **Observed:** The autoscaler scaled FraudDetectionService from 3 to 8 pods at 12:08.\n- **Observed:** Errors came almost entirely from requests routed to the 5 new pods. Their p99 latency was about 6 seconds during their first minutes, while the original pods stayed under 300 ms.",
+        "query": "PaymentGateway Authorize grpc._channel._InactiveRpcError DEADLINE_EXCEEDED",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "PaymentGateway Authorize grpc._channel._InactiveRpcError DEADLINE_EXCEEDED",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-API-01#Common-Error-Signatures",
+          "RUNBOOK-API-01#Service-Overview",
+          "PM-2026-04#Common-Error-Signatures"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-14T12:10:51.204Z INFO  [PaymentGateway] [authorize-worker-5] Authorize ok order_id=ORD-51207 upstream=fraud-detection-service-6b8d4f7c9-2xk8m latency_ms=212\n2026-11-14T12:10:53.870Z ERROR [PaymentGateway] [authorize-worker-9] Authorize failed order_id=ORD-51233 upstream=fraud-detection-service-6b8d4f7c9-q7w4z pod_age=41s after 2000ms\n2026-11-14T12:10:53.871Z WARN  [PaymentGateway] [authorize-worker-9] retrying Authorize order_id=ORD-51233 (retry 1/3)\n2026-11-14T12:10:54.402Z INFO  [PaymentGateway] [authorize-worker-2] Authorize ok order_id=ORD-51236 upstream=fraud-detection-service-6b8d4f7c9-7hd5c latency_ms=187\n2026-11-14T12:10:55.915Z ERROR [PaymentGateway] [authorize-worker-9] Authorize failed order_id=ORD-51233 upstream=fraud-detection-service-6b8d4f7c9-n2m9t pod_age=38s after 2000ms\ngrpc._channel._InactiveRpcError: <_InactiveRpcError of RPC that terminated with:\nstatus = StatusCode.DEADLINE_EXCEEDED\ndetails = \"Deadline Exceeded\">\nat PaymentGatewayClient.Authorize()\n2026-11-14T12:10:55.916Z WARN  [PaymentGateway] [authorize-worker-9] retrying Authorize order_id=ORD-51233 (retry 2/3)"
+        },
+        "output": {
+          "exception_class": "grpc._channel._InactiveRpcError",
+          "service": "PaymentGateway",
+          "failing_file": "PaymentGatewayClient",
+          "method": "Authorize",
+          "error_code": "DEADLINE_EXCEEDED"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "DEADLINE_EXCEEDED",
+          "service": "PaymentGateway"
+        },
+        "output": {
+          "status": "found",
+          "category": "Upstream Timeout",
+          "severity": "SEV-1",
+          "owner": "Payments-Team",
+          "configured_limits": {
+            "grpc_deadline_ms": 2000,
+            "max_retries": 3
+          }
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "PaymentGateway"
+        },
+        "output": [
+          {
+            "service": "FraudDetectionService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 2000
+          },
+          {
+            "service": "LedgerDB",
+            "relationship": "depends_on",
+            "call_type": "async",
+            "timeout_ms": null
+          },
+          {
+            "service": "OrderService",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 4000
+          }
+        ],
+        "is_error": false,
+        "iteration": 2
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "kubectl get pods -l app=fraud-detection-service -o wide; kubectl top pod -l app=fraud-detection-service"
+        },
+        "output": {
+          "allowed": false,
+          "reason": "Denied: command chaining or substitution (';') could run a second, unvalidated command.",
+          "matched_rule": ";"
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [
+      {
+        "iteration": 3,
+        "draft": {
+          "status": "DIAGNOSED",
+          "proposed_root_cause": [
+            {
+              "claim": "The PaymentGateway is experiencing gRPC deadline exceeded errors due to the upstream FraudDetectionService being slow or overloaded. [RAG: RUNBOOK-API-01#Common-Error-Signatures] [MCP: lookup_error_code]",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "RUNBOOK-API-01",
+                  "section_anchor": "Common-Error-Signatures",
+                  "quoted_snippet": "Deadline Exceeded in PaymentGateway"
+                }
+              ],
+              "tool_citations": [
+                {
+                  "tool_name": "lookup_error_code",
+                  "tool_args": {
+                    "code": "DEADLINE_EXCEEDED",
+                    "service": "PaymentGateway"
+                  },
+                  "output_summary": "found: category Upstream Timeout, severity SEV-1, owner Payments-Team, grpc_deadline_ms=2000, max_retries=3"
+                }
+              ]
+            }
+          ],
+          "confidence_note": "Verified by tool output: gRPC deadline exceeded for PaymentGateway and the configured 2000 ms deadline. Only consistent with the runbook (no live metrics): the exact cause of the overload is unknown.",
+          "remediation_steps": [
+            "Monitor the latency and resource usage of the FraudDetectionService pods to identify the cause of the overload."
+          ]
+        },
+        "violations": [
+          "Claim 1: quoted_snippet 'Deadline Exceeded in PaymentGateway' is not an exact substring of retrieved chunk RUNBOOK-API-01#Common-Error-Signatures."
+        ]
+      }
+    ],
+    "rejected": [],
+    "termination": "guardrail_blocked",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 73,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 17763.21,
+      "prompt_tokens": 4487,
+      "completion_tokens": 574,
+      "total_tokens": 5061,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1535
+    },
+    {
+      "step": 74,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2919.19,
+      "prompt_tokens": 6337,
+      "completion_tokens": 138,
+      "total_tokens": 6475,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 674
+    },
+    {
+      "step": 75,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 20535.59,
+      "prompt_tokens": 6772,
+      "completion_tokens": 352,
+      "total_tokens": 7124,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1477
+    }
+  ]
+}

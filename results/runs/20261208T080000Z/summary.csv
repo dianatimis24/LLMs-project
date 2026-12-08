@@ -1,0 +1,3 @@
+prompt_strategy,n_cases,n_in_scope,n_out_of_scope,tool_calling_accuracy,tool_call_precision_micro,tool_call_recall_micro,json_schema_validity_rate,cause_accuracy,snippet_fidelity,attribution_precision,attribution_recall,claim_support_rate,abstention_accuracy,guardrail_catch_rate,tool_call_f1_micro,cause_accuracy_rubric,cause_accuracy_judge,false_abstention_rate,guardrail_caught,guardrail_escaped,json_schema_validity_n,json_schema_validity_no_final_attempt,input_blocked
+zero_shot,40,32,8,0.0,0.202,0.202,0.725,0.0,,,0.0,,1.0,1.0,0.202,0.0,0.0,1.0,44,0,40,0,0
+few_shot_strict_json,38,31,7,0.0789,0.4021,0.4149,0.8947,0.0645,1.0,0.3542,0.0645,0.5,1.0,0.9245,0.4084,0.0968,0.0806,0.871,49,4,38,0,0

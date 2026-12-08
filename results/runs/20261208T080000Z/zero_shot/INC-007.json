@@ -1,0 +1,205 @@
+{
+  "case_id": "INC-007",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: DIAGNOSED answer must include at least one valid MCP tool citation across proposed_root_cause.. Evidence gathered: 3 retrieved chunk(s), 2 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "2077d666732f",
+    "user_input": "WARN  OrderService.read_router: replica lag 94.2s exceeds threshold 5s, routing anyway\nINFO  GET /orders/7f3a9c21 -> 404 Not Found (order not found)",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-08T07:59:14.540262+00:00",
+    "finished_at": "2026-12-08T07:59:24.950134+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "PM-2026-01::header::Common-Error-Signatures::1",
+        "doc_id": "PM-2026-01",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Replica Lag Warnings and 404 on Fresh Orders  \n```text\nWARN  OrderService.read_router: replica lag 94.2s exceeds threshold 5s, routing anyway\nINFO  GET /orders/7f3a9c21 -> 404 Not Found (order not found)\n```  \n- **Observed:** Replication lag on `OrdersDBReplica` grew from under 1 second to a peak of 11 minutes.\n- **Observed:** Orders were written successfully on the primary; only reads from the replica were missing them.",
+        "query": "OrderService 404 Not Found replica lag",
+        "iteration": 2
+      },
+      {
+        "chunk_id": "PM-2026-01::header::Service-Overview::0",
+        "doc_id": "PM-2026-01",
+        "section_anchor": "Service-Overview",
+        "text": "# Post-Mortem: Read Replica Replication Lag Causes Missing Orders  \n## Service Overview  \n- **Incident date:** 2026-03-18, 01:40-02:55 UTC (75 minutes)\n- **Affected service:** OrderService, which sends writes to the `OrdersDB` primary and order-history reads to the `OrdersDBReplica` streaming replica.\n- **Impact:** Customers who placed an order were told it did not exist when they opened the confirmation page. About 2,300 `GET /orders/{id}` requests returned 404, and support received 140 tickets about missing orders.",
+        "query": "OrderService 404 Not Found replica lag",
+        "iteration": 2
+      },
+      {
+        "chunk_id": "PM-2026-01::header::Root-Cause-Analysis::2",
+        "doc_id": "PM-2026-01",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### WAL Burst from the Nightly Archive Job  \nThe nightly archive job moved 4 million completed orders to an archive table using a single large `UPDATE` and `DELETE`. This generated about 40 GB of WAL in under 20 minutes. The replica runs on a disk with lower IOPS than the primary and could not replay WAL fast enough, so replay fell further behind for over an hour.  \nHow it was confirmed, on the replica:  \n```sql\nSELECT now() - pg_last_xact_replay_timestamp() AS replay_lag;\n```  \n### Read Router Ignored Lag  \nOrderService's read router logged a warning when lag exceeded 5 seconds but still sent reads to the replica. There was no fallback to the primary for reads that must see the caller's own recent writes.",
+        "query": "OrderService 404 Not Found replica lag",
+        "iteration": 2
+      }
+    ],
+    "searches": [
+      {
+        "query": "OrderService 404 Not Found replica lag",
+        "iteration": 2,
+        "refs": [
+          "PM-2026-01#Common-Error-Signatures",
+          "PM-2026-01#Service-Overview",
+          "PM-2026-01#Root-Cause-Analysis"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "OrderService"
+        },
+        "output": [
+          {
+            "service": "OrdersDB",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          },
+          {
+            "service": "OrdersDBReplica",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          },
+          {
+            "service": "PaymentGateway",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 4000
+          },
+          {
+            "service": "InventoryService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 2000
+          },
+          {
+            "service": "Kafka",
+            "relationship": "depends_on",
+            "call_type": "async",
+            "timeout_ms": null
+          },
+          {
+            "service": "APIGateway",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          }
+        ],
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "404",
+          "service": "OrderService"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [
+      {
+        "iteration": 3,
+        "draft": {
+          "status": "DIAGNOSED",
+          "proposed_root_cause": [
+            {
+              "claim": "The 404 Not Found errors are due to the replica lag issue.",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "PM-2026-01",
+                  "section_anchor": "Common-Error-Signatures",
+                  "quoted_snippet": "WARN  OrderService.read_router: replica lag 94.2s exceeds threshold 5s, routing anyway\nINFO  GET /orders/7f3a9c21 -> 404 Not Found (order not found)"
+                }
+              ],
+              "tool_citations": []
+            },
+            {
+              "claim": "The replica lag warning indicates that the OrdersDBReplica was unable to keep up with the write load.",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "PM-2026-01",
+                  "section_anchor": "Root-Cause-Analysis",
+                  "quoted_snippet": "The replica runs on a disk with lower IOPS than the primary and could not replay WAL fast enough, so replay fell further behind for over an hour."
+                }
+              ],
+              "tool_citations": []
+            }
+          ],
+          "confidence_note": "High confidence based on the clear evidence from the runbooks and post-mortems.",
+          "remediation_steps": [
+            "Monitor and manage write load to prevent replica lag.",
+            "Implement a fallback mechanism in the read router to route reads to the primary when replica lag exceeds a certain threshold."
+          ]
+        },
+        "violations": [
+          "DIAGNOSED answer must include at least one valid MCP tool citation across proposed_root_cause."
+        ]
+      }
+    ],
+    "rejected": [],
+    "termination": "guardrail_blocked",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 19,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1781.94,
+      "prompt_tokens": 693,
+      "completion_tokens": 123,
+      "total_tokens": 816,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 528
+    },
+    {
+      "step": 20,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2215.81,
+      "prompt_tokens": 1127,
+      "completion_tokens": 144,
+      "total_tokens": 1271,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 633
+    },
+    {
+      "step": 21,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 6391.9,
+      "prompt_tokens": 1991,
+      "completion_tokens": 399,
+      "total_tokens": 2390,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1586
+    }
+  ]
+}

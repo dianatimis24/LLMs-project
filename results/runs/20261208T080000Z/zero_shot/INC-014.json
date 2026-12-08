@@ -1,0 +1,219 @@
+{
+  "case_id": "INC-014",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: DIAGNOSED answer must include at least one valid MCP tool citation across proposed_root_cause.. Evidence gathered: 3 retrieved chunk(s), 3 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "c1b163868d78",
+    "user_input": "2026-11-14T12:00:00.418Z ERROR [CatalogService] [http-nio-8080-exec-41] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:00:00.421Z ERROR [CatalogService] [http-nio-8080-exec-17] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:00:00.425Z ERROR [CatalogService] [http-nio-8080-exec-88] cache error REDIS_TIMEOUT key=catalog:category:phones:page:1, falling back to database\n2026-11-14T12:00:30.902Z ERROR [CatalogService] [http-nio-8080-exec-17] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014\n    at CatalogService.search.products_by_filter()\n2026-11-14T12:05:00.377Z ERROR [CatalogService] [http-nio-8080-exec-03] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:05:30.611Z ERROR [CatalogService] [http-nio-8080-exec-56] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-08T08:00:42.221571+00:00",
+    "finished_at": "2026-12-08T08:00:53.421700+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-CACHE-02::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-CACHE-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Timeout Reading from Redis Socket  \n```text\nredis.exceptions.TimeoutError: Timeout reading from socket\nat CatalogService.cache.get_category_page()\nERROR CatalogService: cache error REDIS_TIMEOUT, falling back to database\n```  \n- **Error code:** `REDIS_TIMEOUT` (logged by CatalogService on Redis timeouts)\n- **Exception class:** `redis.exceptions.TimeoutError`\n- **Typical symptom:** Every 5 minutes, latency on category pages spikes and `CatalogDB` CPU jumps to 100%, followed by `SQLSTATE 57014` statement timeouts.",
+        "query": "CatalogService products_by_filter REDIS_TIMEOUT",
+        "iteration": 2
+      },
+      {
+        "chunk_id": "RUNBOOK-CACHE-02::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-CACHE-02",
+        "section_anchor": "Service-Overview",
+        "text": "# Redis Connection Timeout and Cache Stampede in CatalogService  \n## Service Overview  \nCatalogService caches rendered category pages in `CatalogCache`, a Redis instance owned by Catalog-Team, with a fixed TTL of 300 seconds. On a cache miss it rebuilds the page from `CatalogDB`. The Redis client uses a 200 ms socket timeout. Redis executes commands on a single thread, so one slow command delays every other client.",
+        "query": "CatalogService products_by_filter REDIS_TIMEOUT",
+        "iteration": 2
+      },
+      {
+        "chunk_id": "RUNBOOK-PG-03::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-PG-03",
+        "section_anchor": "Service-Overview",
+        "text": "# PostgreSQL Statement Timeout in CatalogService Search  \n## Service Overview  \nCatalogService serves product listings and search filters from the `CatalogDB` PostgreSQL database, owned by Catalog-Team. The application role has `statement_timeout = 30s`: any query running longer is cancelled by PostgreSQL. The `products` table holds about 8 million rows.",
+        "query": "CatalogService products_by_filter REDIS_TIMEOUT",
+        "iteration": 2
+      }
+    ],
+    "searches": [
+      {
+        "query": "CatalogService products_by_filter REDIS_TIMEOUT",
+        "iteration": 2,
+        "refs": [
+          "RUNBOOK-CACHE-02#Common-Error-Signatures",
+          "RUNBOOK-CACHE-02#Service-Overview",
+          "RUNBOOK-PG-03#Service-Overview"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-14T12:00:30.902Z ERROR [CatalogService] [http-nio-8080-exec-17] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014\n    at CatalogService.search.products_by_filter()"
+        },
+        "output": {
+          "exception_class": "psycopg2.errors.QueryCanceled",
+          "service": "CatalogService",
+          "failing_file": "CatalogService.search",
+          "method": "products_by_filter",
+          "error_code": "57014"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "57014",
+          "service": "PostgreSQL"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "CatalogService"
+        },
+        "output": [
+          {
+            "service": "CatalogDB",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 30000
+          },
+          {
+            "service": "CatalogCache",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 200
+          },
+          {
+            "service": "APIGateway",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 3000
+          },
+          {
+            "service": "RecommendationService",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 500
+          }
+        ],
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [
+      {
+        "iteration": 3,
+        "draft": {
+          "status": "DIAGNOSED",
+          "proposed_root_cause": [
+            {
+              "claim": "The root cause is a cache stampede leading to Redis timeouts, which cascades to PostgreSQL query timeouts.",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "RUNBOOK-CACHE-02",
+                  "section_anchor": "Common-Error-Signatures",
+                  "quoted_snippet": "ERROR CatalogService: cache error REDIS_TIMEOUT, falling back to database"
+                },
+                {
+                  "rag_doc_id": "RUNBOOK-CACHE-02",
+                  "section_anchor": "Service-Overview",
+                  "quoted_snippet": "Redis executes commands on a single thread, so one slow command delays every other client."
+                }
+              ],
+              "tool_citations": []
+            },
+            {
+              "claim": "The PostgreSQL query timeouts are a result of the cache stampede, as the statement timeout is set to 30 seconds, and the Redis operations are blocking.",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "RUNBOOK-PG-03",
+                  "section_anchor": "Service-Overview",
+                  "quoted_snippet": "any query running longer is cancelled by PostgreSQL"
+                },
+                {
+                  "rag_doc_id": "RUNBOOK-CACHE-02",
+                  "section_anchor": "Common-Error-Signatures",
+                  "quoted_snippet": "ERROR CatalogService: cache error REDIS_TIMEOUT, falling back to database"
+                }
+              ],
+              "tool_citations": []
+            }
+          ],
+          "confidence_note": "The evidence strongly suggests a cache stampede as the root cause, leading to both Redis and PostgreSQL timeouts.",
+          "remediation_steps": [
+            "Implement a rate limiter or a traffic shaper to prevent a sudden influx of requests from overwhelming the cache.",
+            "Increase the Redis socket timeout to handle longer operations without timing out.",
+            "Optimize the `products_by_filter` method to reduce the query execution time in PostgreSQL."
+          ]
+        },
+        "violations": [
+          "DIAGNOSED answer must include at least one valid MCP tool citation across proposed_root_cause."
+        ]
+      }
+    ],
+    "rejected": [],
+    "termination": "guardrail_blocked",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 40,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2464.79,
+      "prompt_tokens": 1044,
+      "completion_tokens": 165,
+      "total_tokens": 1209,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 594
+    },
+    {
+      "step": 41,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1643.24,
+      "prompt_tokens": 1457,
+      "completion_tokens": 110,
+      "total_tokens": 1567,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 493
+    },
+    {
+      "step": 42,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 7065.4,
+      "prompt_tokens": 2262,
+      "completion_tokens": 475,
+      "total_tokens": 2737,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 2068
+    }
+  ]
+}

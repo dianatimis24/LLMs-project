@@ -1,0 +1,175 @@
+{
+  "case_id": "INC-003",
+  "output": {
+    "status": "DIAGNOSED",
+    "proposed_root_cause": [
+      {
+        "claim": "The deadlock detected error is due to a conflict between two transactions trying to acquire locks on the same tuple, leading to a timeout after 1 ms as configured. [RAG: RUNBOOK-PG-02#Common-Error-Signatures] [MCP: lookup_error_code]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-PG-02",
+            "section_anchor": "Common-Error-Signatures",
+            "quoted_snippet": "psycopg2.errors.DeadlockDetected: deadlock detected\nDETAIL:  Process 18342 waits for ShareLock on transaction 99127; blocked by process 18355.\nProcess 18355 waits for ShareLock on transaction 99126; blocked by process 18342.\nHINT:  See server log for query details.\nCONTEXT:  while updating tuple (12,7) in relation \"inventory_reservations\""
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "lookup_error_code",
+            "tool_args": {
+              "code": "40P01",
+              "service": "OrderService"
+            },
+            "output_summary": "found: category Database Concurrency, severity SEV-3, owner Checkout-DB-Team, deadlock_timeout_ms=1000"
+          }
+        ]
+      },
+      {
+        "claim": "The deadlock is likely due to concurrent updates to the same inventory reservation tuple, which should be handled with proper transaction isolation levels and locking strategies. [RAG: RUNBOOK-PG-02#Common-Error-Signatures] [MCP: parse_stack_trace]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-PG-02",
+            "section_anchor": "Common-Error-Signatures",
+            "quoted_snippet": "Deadlock Detected While Updating Reservations"
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "parse_stack_trace",
+            "tool_args": {
+              "raw_log": "psycopg2.errors.DeadlockDetected: deadlock detected\nDETAIL:  Process 18342 waits for ShareLock on transaction 99127; blocked by process 18355.\nProcess 18355 waits for ShareLock on transaction 99126; blocked by process 18342.\nHINT:  See server log for query details.\nCONTEXT:  while updating tuple (12,7) in relation \"inventory_reservations\"\nSQLSTATE 40P01\n    at OrderService.inventory.reserve_items()"
+            },
+            "output_summary": "service OrderService, method reserve_items, exception psycopg2.errors.DeadlockDetected, error_code 40P01"
+          }
+        ]
+      }
+    ],
+    "confidence_note": "Verified by tool output: the error code 40P01 for OrderService and the 1 ms deadlock timeout. The runbook provides a clear explanation of the issue.",
+    "remediation_steps": [
+      "Review and adjust the transaction isolation levels and locking strategies in the reserve_items method to prevent deadlocks."
+    ]
+  },
+  "trace": {
+    "session_id": "3aff920504c5",
+    "user_input": "psycopg2.errors.DeadlockDetected: deadlock detected\nDETAIL:  Process 18342 waits for ShareLock on transaction 99127; blocked by process 18355.\nProcess 18355 waits for ShareLock on transaction 99126; blocked by process 18342.\nHINT:  See server log for query details.\nCONTEXT:  while updating tuple (12,7) in relation \"inventory_reservations\"\nSQLSTATE 40P01\n    at OrderService.inventory.reserve_items()",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-08T08:05:48.328831+00:00",
+    "finished_at": "2026-12-08T08:06:03.643509+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-PG-02::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-PG-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Deadlock Detected While Updating Reservations  \n```text\npsycopg2.errors.DeadlockDetected: deadlock detected\nDETAIL:  Process 18342 waits for ShareLock on transaction 99127; blocked by process 18355.\nProcess 18355 waits for ShareLock on transaction 99126; blocked by process 18342.\nHINT:  See server log for query details.\nCONTEXT:  while updating tuple (12,7) in relation \"inventory_reservations\"\nSQLSTATE 40P01\nat OrderService.inventory.reserve_items()\n```  \n- **Error code:** `40P01` (`deadlock_detected`)\n- **Exception class:** `psycopg2.errors.DeadlockDetected`\n- **Typical symptom:** A small percentage of multi-item orders fail with a 500 error, mostly during flash sales on popular products.",
+        "query": "OrderService psycopg2.errors.DeadlockDetected SQLSTATE 40P01",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-PG-01::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-PG-01",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Connection Slots Exhausted  \n```text\npsycopg2.OperationalError: connection to server at \"orders-db.checkout.svc\" (10.2.4.11), port 5432 failed:\nFATAL:  remaining connection slots are reserved for non-replication superuser connections\nSQLSTATE 53300\nat OrderService.db.connect()\n```  \n- **Error code:** `53300` (`too_many_connections`)\n- **Exception class:** `psycopg2.OperationalError`\n- **Typical symptom:** `POST /orders` starts failing or hanging during traffic peaks, while CPU on `OrdersDB` stays normal.",
+        "query": "OrderService psycopg2.errors.DeadlockDetected SQLSTATE 40P01",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-PG-03::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-PG-03",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Query Canceled Due to Statement Timeout  \n```text\npsycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014\nat CatalogService.search.products_by_filter()\n```  \n- **Error code:** `57014` (`query_canceled`)\n- **Exception class:** `psycopg2.errors.QueryCanceled`\n- **Typical symptom:** Search and category pages return HTTP 504 after about 30 seconds. Simple product pages still work.",
+        "query": "OrderService psycopg2.errors.DeadlockDetected SQLSTATE 40P01",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "OrderService psycopg2.errors.DeadlockDetected SQLSTATE 40P01",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-PG-02#Common-Error-Signatures",
+          "RUNBOOK-PG-01#Common-Error-Signatures",
+          "RUNBOOK-PG-03#Common-Error-Signatures"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "psycopg2.errors.DeadlockDetected: deadlock detected\nDETAIL:  Process 18342 waits for ShareLock on transaction 99127; blocked by process 18355.\nProcess 18355 waits for ShareLock on transaction 99126; blocked by process 18342.\nHINT:  See server log for query details.\nCONTEXT:  while updating tuple (12,7) in relation \"inventory_reservations\"\nSQLSTATE 40P01\n    at OrderService.inventory.reserve_items()"
+        },
+        "output": {
+          "exception_class": "psycopg2.errors.DeadlockDetected",
+          "service": "OrderService",
+          "failing_file": "OrderService.inventory",
+          "method": "reserve_items",
+          "error_code": "40P01"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "40P01",
+          "service": "OrderService"
+        },
+        "output": {
+          "status": "found",
+          "category": "Database Concurrency",
+          "severity": "SEV-3",
+          "owner": "Checkout-DB-Team",
+          "configured_limits": {
+            "deadlock_timeout_ms": 1000
+          }
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "DIAGNOSED"
+  },
+  "slm_telemetry": [
+    {
+      "step": 7,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 3070.18,
+      "prompt_tokens": 4131,
+      "completion_tokens": 201,
+      "total_tokens": 4332,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 711
+    },
+    {
+      "step": 8,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1482.41,
+      "prompt_tokens": 5266,
+      "completion_tokens": 71,
+      "total_tokens": 5337,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 285
+    },
+    {
+      "step": 9,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 10744.37,
+      "prompt_tokens": 5499,
+      "completion_tokens": 698,
+      "total_tokens": 6197,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 2565
+    }
+  ]
+}
