@@ -1,0 +1,108 @@
+{
+  "case_id": "INC-039",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "Insufficient evidence to determine the root cause. The error seems to be related to the `RefreshTokenService.rotate` method, but more context or relevant runbooks are needed to diagnose the issue.",
+    "remediation_steps": []
+  },
+  "trace": {
+    "session_id": "fd7c45084531",
+    "user_input": "2026-11-15T13:27:50.044Z WARN  [AuthService] [oauth-token-7] token endpoint rejected refresh request client_id=mobile-app\norg.springframework.security.oauth2.core.OAuth2AuthenticationException: [invalid_grant] Refresh token reuse detected, revoking token family\n\tat com.rootcause.auth.token.RefreshTokenService.rotate(RefreshTokenService.java:131)\n\tat com.rootcause.auth.web.TokenController.refresh(TokenController.java:74)\n2026-11-15T13:27:50.047Z INFO  [AuthService] [oauth-token-7] revoked 3 refresh tokens for user_id=u-90412",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-08T08:05:04.675705+00:00",
+    "finished_at": "2026-12-08T08:05:11.859963+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [],
+    "searches": [
+      {
+        "query": "OAuth2AuthenticationException invalid_grant RefreshTokenService rotate TokenController refresh",
+        "iteration": 1,
+        "refs": []
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-15T13:27:50.044Z WARN  [AuthService] [oauth-token-7] token endpoint rejected refresh request client_id=mobile-app\norg.springframework.security.oauth2.core.OAuth2AuthenticationException: [invalid_grant] Refresh token reuse detected, revoking token family\n\tat com.rootcause.auth.token.RefreshTokenService.rotate(RefreshTokenService.java:131)\n\tat com.rootcause.auth.web.TokenController.refresh(TokenController.java:74)\n2026-11-15T13:27:50.047Z INFO  [AuthService] [oauth-token-7] revoked 3 refresh tokens for user_id=u-90412"
+        },
+        "output": {
+          "exception_class": "org.springframework.security.oauth2.core.OAuth2AuthenticationException",
+          "service": "AuthService",
+          "failing_file": "RefreshTokenService.java:131",
+          "method": "rotate",
+          "error_code": null
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "AuthService"
+        },
+        "output": [
+          {
+            "service": "UserDB",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 1000
+          },
+          {
+            "service": "APIGateway",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 3000
+          }
+        ],
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 115,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 3618.53,
+      "prompt_tokens": 803,
+      "completion_tokens": 254,
+      "total_tokens": 1057,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 949
+    },
+    {
+      "step": 116,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1318.42,
+      "prompt_tokens": 1383,
+      "completion_tokens": 86,
+      "total_tokens": 1469,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 398
+    },
+    {
+      "step": 117,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2225.22,
+      "prompt_tokens": 1636,
+      "completion_tokens": 153,
+      "total_tokens": 1789,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 705
+    }
+  ]
+}

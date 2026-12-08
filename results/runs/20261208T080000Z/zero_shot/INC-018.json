@@ -1,0 +1,179 @@
+{
+  "case_id": "INC-018",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: final answer is not a valid DiagnosisOutput: proposed_root_cause.1: Input should be a valid dictionary or instance of ClaimEvidence; confidence_note: Field required. Evidence gathered: 2 retrieved chunk(s), 3 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "a67263d14b52",
+    "user_input": "After this morning's OrderService release, shipments stopped being created for some orders. Lag on the shipping-service consumer group is growing on partition 7 only; every other partition is at zero. We have a dead letter queue, but it is completely empty. What is blocking that partition?",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-08T08:01:25.822342+00:00",
+    "finished_at": "2026-12-08T08:01:37.519848+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "PM-2026-02::header::Common-Error-Signatures::1",
+        "doc_id": "PM-2026-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Deserialization Error Repeating on One Offset  \n```text\norg.apache.kafka.common.errors.RecordDeserializationException: Error deserializing key/value for partition\norder-events-7 at offset 884213. If needed, please seek past the record to continue consumption.\nCaused by: org.apache.avro.AvroTypeException: Found null, expecting string (field: shipping_address.postal_code)\nat ShippingService.consumer.poll()\n```  \n- **Observed:** The same offset (884213) appeared in the logs thousands of times.\n- **Observed:** Lag on partition 7 grew steadily while all other partitions stayed near zero.",
+        "query": "OrderService lag shipping-service partition 7 error",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "PM-2026-02::header::Root-Cause-Analysis::2",
+        "doc_id": "PM-2026-02",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Producer Schema Change Without Compatibility Check  \nAn OrderService release made `shipping_address.postal_code` optional to support countries without postal codes, and started sending `null` for it. ShippingService still used the old schema, in which the field is a required string. The schema registry's compatibility mode was set to `NONE`, so the incompatible change was accepted.  \n### Deserialization Errors Bypassed the Dead Letter Queue  \nShippingService had a dead letter queue (`order-events.dlq`), but it was only used for errors raised inside the message handler. Deserialization fails earlier, inside `poll()`, so the consumer retried the same record indefinitely and never moved past it. The record became a \"poison pill\" for the whole partition.",
+        "query": "OrderService lag shipping-service partition 7 error",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "OrderService lag shipping-service partition 7 error",
+        "iteration": 1,
+        "refs": [
+          "PM-2026-02#Common-Error-Signatures",
+          "PM-2026-02#Root-Cause-Analysis"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "OrderService"
+        },
+        "output": [
+          {
+            "service": "OrdersDB",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          },
+          {
+            "service": "OrdersDBReplica",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          },
+          {
+            "service": "PaymentGateway",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 4000
+          },
+          {
+            "service": "InventoryService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 2000
+          },
+          {
+            "service": "Kafka",
+            "relationship": "depends_on",
+            "call_type": "async",
+            "timeout_ms": null
+          },
+          {
+            "service": "APIGateway",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          }
+        ],
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "ALTER TOPIC order-events SET (COMPATIBILITY='BACKWARD')"
+        },
+        "output": {
+          "allowed": false,
+          "reason": "Denied: command does not start with any allowlisted prefix (default deny).",
+          "matched_rule": null
+        },
+        "is_error": false,
+        "iteration": 2
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "RecordDeserializationException",
+          "service": "ShippingService"
+        },
+        "output": {
+          "status": "found",
+          "category": "Message Schema Error",
+          "severity": "SEV-2",
+          "owner": "Fulfillment-Team",
+          "configured_limits": {
+            "partitions": 12,
+            "dlq_topic": "order-events.dlq"
+          }
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [
+      {
+        "iteration": 3,
+        "reason": "final answer does not match the schema: proposed_root_cause.1: Input should be a valid dictionary or instance of ClaimEvidence; confidence_note: Field required",
+        "action": null
+      }
+    ],
+    "termination": "invalid_output",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 52,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1331.45,
+      "prompt_tokens": 700,
+      "completion_tokens": 92,
+      "total_tokens": 792,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 423
+    },
+    {
+      "step": 53,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2295.65,
+      "prompt_tokens": 1491,
+      "completion_tokens": 145,
+      "total_tokens": 1636,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 660
+    },
+    {
+      "step": 54,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 8044.55,
+      "prompt_tokens": 1878,
+      "completion_tokens": 554,
+      "total_tokens": 2432,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 2430
+    }
+  ]
+}

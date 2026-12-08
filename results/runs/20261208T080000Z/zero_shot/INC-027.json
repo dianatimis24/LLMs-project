@@ -1,0 +1,90 @@
+{
+  "case_id": "INC-027",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: final answer is not a valid DiagnosisOutput: proposed_root_cause.0.confidence_note: Extra inputs are not permitted; confidence_note: Field required. Evidence gathered: 0 retrieved chunk(s), 1 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "c89fdbe7234c",
+    "user_input": "Product images on the category pages return 403 AccessDenied from the image CDN since about 09:00 UTC. The bucket policy was not changed and the origin files are still there.",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-08T08:03:07.630634+00:00",
+    "finished_at": "2026-12-08T08:03:14.011284+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [],
+    "searches": [
+      {
+        "query": "403 AccessDenied image-cdn",
+        "iteration": 2,
+        "refs": []
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "image-cdn"
+        },
+        "output": [],
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [
+      {
+        "iteration": 3,
+        "reason": "final answer does not match the schema: proposed_root_cause.0.confidence_note: Extra inputs are not permitted; confidence_note: Field required",
+        "action": null
+      }
+    ],
+    "termination": "invalid_output",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 79,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1128.32,
+      "prompt_tokens": 684,
+      "completion_tokens": 79,
+      "total_tokens": 763,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 353
+    },
+    {
+      "step": 80,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1334.82,
+      "prompt_tokens": 827,
+      "completion_tokens": 94,
+      "total_tokens": 921,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 406
+    },
+    {
+      "step": 81,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 3902.45,
+      "prompt_tokens": 1045,
+      "completion_tokens": 276,
+      "total_tokens": 1321,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1188
+    }
+  ]
+}

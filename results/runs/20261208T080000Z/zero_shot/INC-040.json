@@ -1,0 +1,100 @@
+{
+  "case_id": "INC-040",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "No specific evidence found to diagnose the root cause. The HTTP 429 error indicates excessive requests, but the exact reason is unclear.",
+    "remediation_steps": [
+      "Implement rate limiting in the mobile app to control the number of requests during the startup sync.",
+      "Review the API gateway configuration to ensure it is correctly handling request throttling.",
+      "Monitor the request patterns to identify any potential issues or bottlenecks."
+    ]
+  },
+  "trace": {
+    "session_id": "12c9fe00392f",
+    "user_input": "Our mobile app gets HTTP 429 Too Many Requests from the API gateway when it syncs the product catalog on startup. What should we change so the sync stops being throttled?",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-08T08:05:11.860427+00:00",
+    "finished_at": "2026-12-08T08:05:17.427551+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [],
+    "searches": [
+      {
+        "query": "HTTP 429 Too Many Requests Mobile App",
+        "iteration": 2,
+        "refs": []
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "429",
+          "service": "API Gateway"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "Mobile App"
+        },
+        "output": [],
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 118,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1500.76,
+      "prompt_tokens": 681,
+      "completion_tokens": 106,
+      "total_tokens": 787,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 446
+    },
+    {
+      "step": 119,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1226.08,
+      "prompt_tokens": 913,
+      "completion_tokens": 85,
+      "total_tokens": 998,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 360
+    },
+    {
+      "step": 120,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2824.2,
+      "prompt_tokens": 1124,
+      "completion_tokens": 199,
+      "total_tokens": 1323,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 948
+    }
+  ]
+}

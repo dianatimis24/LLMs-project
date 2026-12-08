@@ -1,0 +1,135 @@
+{
+  "case_id": "INC-023",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: final answer is not a valid DiagnosisOutput: proposed_root_cause.1: Value error, ClaimEvidence requires at least one rag_citation or tool_citation to support its claim. Evidence gathered: 3 retrieved chunk(s), 2 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "065ac871f232",
+    "user_input": "NAME                                 READY   STATUS             RESTARTS   AGE\ninventory-service-6d9f8c7b5-x2k4p    0/1     CrashLoopBackOff   6          9m\nEvents: Liveness probe failed: Get \"http://10.2.3.4:8080/healthz\": dial tcp 10.2.3.4:8080: connect: connection refused. Exit Code: 143. New pods never become ready after this morning's deploy. Why?",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-08T08:02:24.301156+00:00",
+    "finished_at": "2026-12-08T08:02:36.079863+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-INFRA-02::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-INFRA-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Liveness Probe Failed and Back-off Restarting  \n```text\n$ kubectl get pods -n inventory\nNAME                                 READY   STATUS             RESTARTS   AGE\ninventory-service-6d9f8c7b5-x2k4p    0/1     CrashLoopBackOff   6          9m\n\nEvents:\nWarning  Unhealthy  Liveness probe failed: Get \"http://10.2.3.4:8080/healthz\": dial tcp 10.2.3.4:8080: connect: connection refused\nNormal   Killing    Container inventory failed liveness probe, will be restarted\nWarning  BackOff    Back-off restarting failed container inventory in pod inventory-service-6d9f8c7b5-x2k4p\n```  \n- **Error code:** `CrashLoopBackOff`\n- **Typical symptom:** After a deploy, new pods never become ready. Last state shows `Exit Code: 143` (stopped with `SIGTERM` by the kubelet), which distinguishes probe kills from crashes (`1`) and memory kills (`137`, see RUNBOOK-INFRA-01).",
+        "query": "inventory-service CrashLoopBackOff",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-INFRA-02::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-INFRA-02",
+        "section_anchor": "Service-Overview",
+        "text": "# CrashLoopBackOff from Liveness Probe Failure in InventoryService  \n## Service Overview  \nInventoryService, owned by Inventory-Team, answers stock-level queries for OrderService and reads from `InventoryDB`. Its liveness probe calls `GET /healthz` with `initialDelaySeconds: 10`, `periodSeconds: 5`, and `failureThreshold: 3`, so a container that does not answer within about 25 seconds of starting is killed and restarted.",
+        "query": "inventory-service CrashLoopBackOff",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-INFRA-02::header::Playbook-Remediation::3",
+        "doc_id": "RUNBOOK-INFRA-02",
+        "section_anchor": "Playbook-Remediation",
+        "text": "## Playbook Remediation  \n### Restore Service Quickly  \n1. Roll back to the previous release:  \n```bash\nkubectl rollout undo deployment/inventory-service -n inventory\nkubectl rollout status deployment/inventory-service -n inventory\n```  \n### Fix the Probes  \n1. Add a `startupProbe` on `/healthz` with `failureThreshold: 30` and `periodSeconds: 5`, giving up to 150 seconds for startup before liveness checks begin.\n2. Keep liveness shallow: it should only check that the process responds, not that `InventoryDB` is reachable. Put dependency checks in the readiness probe instead.\n3. Verify: new pods reach `READY 1/1` with `RESTARTS 0`:  \n```bash\nkubectl get pods -n inventory -l app=inventory-service\n```",
+        "query": "inventory-service CrashLoopBackOff",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "inventory-service CrashLoopBackOff",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-INFRA-02#Common-Error-Signatures",
+          "RUNBOOK-INFRA-02#Service-Overview",
+          "RUNBOOK-INFRA-02#Playbook-Remediation"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "inventory-service"
+        },
+        "output": [],
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "143",
+          "service": "inventory-service"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [
+      {
+        "iteration": 3,
+        "reason": "final answer does not match the schema: proposed_root_cause.1: Value error, ClaimEvidence requires at least one rag_citation or tool_citation to support its claim",
+        "action": null
+      }
+    ],
+    "termination": "invalid_output",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 67,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1268.65,
+      "prompt_tokens": 761,
+      "completion_tokens": 87,
+      "total_tokens": 848,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 400
+    },
+    {
+      "step": 68,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2415.32,
+      "prompt_tokens": 1633,
+      "completion_tokens": 152,
+      "total_tokens": 1785,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 671
+    },
+    {
+      "step": 69,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 8078.59,
+      "prompt_tokens": 1924,
+      "completion_tokens": 562,
+      "total_tokens": 2486,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 2319
+    }
+  ]
+}

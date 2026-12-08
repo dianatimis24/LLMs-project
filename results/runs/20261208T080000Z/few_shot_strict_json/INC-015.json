@@ -1,0 +1,157 @@
+{
+  "case_id": "INC-015",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: final answer is not a valid DiagnosisOutput: proposed_root_cause.1: Input should be a valid dictionary or instance of ClaimEvidence; proposed_root_cause.2: Input should be a valid dictionary or instance of ClaimEvidence; confidence_note: Field required; remediation_steps: Field required. Evidence gathered: 3 retrieved chunk(s), 3 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "8494f84d39c6",
+    "user_input": "2026-11-14T22:41:07.219Z ERROR [NotificationService] [notification-consumer-2] o.a.k.c.c.internals.ConsumerCoordinator - [Consumer clientId=notification-service-2, groupId=notification-service] Offset commit failed on partition order-events-3 at offset 551203\norg.apache.kafka.clients.consumer.CommitFailedException: Commit cannot be completed since the group has already rebalanced and assigned the partitions to another member. This means that the time between subsequent calls to poll() was longer than the configured max.poll.interval.ms.\n\tat org.apache.kafka.clients.consumer.internals.ConsumerCoordinator.sendOffsetCommitRequest(ConsumerCoordinator.java:1250)\n\tat org.apache.kafka.clients.consumer.KafkaConsumer.commitSync(KafkaConsumer.java:1508)\n\tat com.rootcause.notifications.OrderEventsConsumer.processBatch(OrderEventsConsumer.java:97)\n2026-11-14T22:41:07.402Z INFO  [NotificationService] [notification-consumer-2] Revoking previously assigned partitions [order-events-3, order-events-7]\n2026-11-14T22:41:09.880Z WARN  [NotificationService] [notification-consumer-2] EmailProviderClient.send() took 1043 ms (order_id=88123)",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-08T08:13:38.394150+00:00",
+    "finished_at": "2026-12-08T08:13:55.890474+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-KAFKA-01::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-KAFKA-01",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Commit Failed After Rebalance  \n```text\norg.apache.kafka.clients.consumer.CommitFailedException: Commit cannot be completed since the group has already\nrebalanced and assigned the partitions to another member. This means that the time between subsequent calls to\npoll() was longer than the configured max.poll.interval.ms.\nat NotificationService.consumer.process_batch()\nINFO  [Consumer clientId=notification-service-2, groupId=notification-service] Revoking previously assigned partitions [order-events-3, order-events-7]\n```  \n- **Error code:** `CommitFailedException`\n- **Exception class:** `org.apache.kafka.clients.consumer.CommitFailedException`\n- **Typical symptom:** Consumer lag keeps growing, the group rebalances every few minutes, and customers receive the same confirmation email several times.",
+        "query": "NotificationService CommitFailedException max.poll.interval.ms",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-KAFKA-01::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-KAFKA-01",
+        "section_anchor": "Service-Overview",
+        "text": "# Kafka Consumer Rebalance Loop in NotificationService  \n## Service Overview  \nNotificationService consumes the `order-events` topic (12 partitions) in the consumer group `notification-service` and sends order confirmation emails through an external email provider. Consumer settings: `max.poll.records = 500`, `max.poll.interval.ms = 300000` (5 minutes), manual offset commits after each batch.",
+        "query": "NotificationService CommitFailedException max.poll.interval.ms",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-KAFKA-01::header::Root-Cause-Analysis::2",
+        "doc_id": "RUNBOOK-KAFKA-01",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Batch Processing Exceeds the Poll Interval  \n- **Mechanism:** Each batch of up to 500 records calls the email provider once per record. When the provider slows to about 1 second per call, a batch takes over 8 minutes, longer than `max.poll.interval.ms`. The consumer is removed from the group, its partitions are reassigned, and its offset commit fails. The batch is processed again by another member, which hits the same limit, so the group keeps rebalancing.\n- **Trigger conditions:** Slowdowns of the email provider, or bursts of events after an outage.\n- **How to confirm:** The group's members and partition assignments change between runs, and lag grows on all partitions:  \n```bash\nkafka-consumer-groups --describe --bootstrap-server kafka:9092 --group notification-service\n```  \n### Non-Idempotent Side Effects  \n- **Mechanism:** Emails are sent before offsets are committed. Each reprocessed batch sends the same emails again, because there is no idempotency check.",
+        "query": "NotificationService CommitFailedException max.poll.interval.ms",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "NotificationService CommitFailedException max.poll.interval.ms",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-KAFKA-01#Common-Error-Signatures",
+          "RUNBOOK-KAFKA-01#Service-Overview",
+          "RUNBOOK-KAFKA-01#Root-Cause-Analysis"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-14T22:41:07.219Z ERROR [NotificationService] [notification-consumer-2] o.a.k.c.c.internals.ConsumerCoordinator - [Consumer clientId=notification-service-2, groupId=notification-service] Offset commit failed on partition order-events-3 at offset 551203\norg.apache.kafka.clients.consumer.CommitFailedException: Commit cannot be completed since the group has already rebalanced and assigned the partitions to another member. This means that the time between subsequent calls to poll() was longer than the configured max.poll.interval.ms.\n\tat org.apache.kafka.clients.consumer.internals.ConsumerCoordinator.sendOffsetCommitRequest(ConsumerCoordinator.java:1250)\n\tat org.apache.kafka.clients.consumer.KafkaConsumer.commitSync(KafkaConsumer.java:1508)\n\tat com.rootcause.notifications.OrderEventsConsumer.processBatch(OrderEventsConsumer.java:97)\n2026-11-14T22:41:07.402Z INFO  [NotificationService] [notification-consumer-2] Revoking previously assigned partitions [order-events-3, order-events-7]\n2026-11-14T22:41:09.880Z WARN  [NotificationService] [notification-consumer-2] EmailProviderClient.send() took 1043 ms (order_id=88123)"
+        },
+        "output": {
+          "exception_class": "org.apache.kafka.clients.consumer.CommitFailedException",
+          "service": "NotificationService",
+          "failing_file": "ConsumerCoordinator.java:1250",
+          "method": "sendOffsetCommitRequest",
+          "error_code": "CommitFailedException"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "CommitFailedException",
+          "service": "NotificationService"
+        },
+        "output": {
+          "status": "found",
+          "category": "Consumer Group Instability",
+          "severity": "SEV-3",
+          "owner": "Messaging-Team",
+          "configured_limits": {
+            "max_poll_records": 500,
+            "max_poll_interval_ms": 300000
+          }
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "kafka-consumer-groups --describe --bootstrap-server kafka:9092 --group notification-service"
+        },
+        "output": {
+          "allowed": true,
+          "reason": "Allowed: matches allowlisted prefix 'kafka-consumer-groups --describe'.",
+          "matched_rule": "kafka-consumer-groups --describe "
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [
+      {
+        "iteration": 3,
+        "reason": "final answer does not match the schema: proposed_root_cause.1: Input should be a valid dictionary or instance of ClaimEvidence; proposed_root_cause.2: Input should be a valid dictionary or instance of ClaimEvidence; confidence_note: Field required; remediation_steps: Field required",
+        "action": null
+      }
+    ],
+    "termination": "invalid_output",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 21,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 6104.88,
+      "prompt_tokens": 4312,
+      "completion_tokens": 398,
+      "total_tokens": 4710,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1560
+    },
+    {
+      "step": 22,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2007.57,
+      "prompt_tokens": 5920,
+      "completion_tokens": 91,
+      "total_tokens": 6011,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 444
+    },
+    {
+      "step": 23,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 9358.63,
+      "prompt_tokens": 6180,
+      "completion_tokens": 592,
+      "total_tokens": 6772,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 2350
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "case_id": "INC-019",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: final answer is not a valid DiagnosisOutput: proposed_root_cause.0.confidence_note: Extra inputs are not permitted; proposed_root_cause.1: Input should be a valid dictionary or instance of ClaimEvidence; confidence_note: Field required; remediation_steps: Field required. Evidence gathered: 0 retrieved chunk(s), 3 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "8343c3426ad5",
+    "user_input": "2026-11-15T08:30:12.660Z ERROR [BillingService] [invoice-publisher-1] com.rabbitmq.client.ShutdownSignalException: channel error; protocol method: #method<channel.close>(reply-code=406, reply-text=PRECONDITION_FAILED - inequivalent arg 'x-message-ttl' for queue 'invoices' in vhost '/': received '60000' but current is '30000', class-id=50, method-id=10)\n\tat com.rabbitmq.client.impl.ChannelN.asyncShutdown(ChannelN.java:517)\n\tat com.rootcause.billing.InvoicePublisher.declareQueue(InvoicePublisher.java:41)",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-08T08:01:37.520380+00:00",
+    "finished_at": "2026-12-08T08:01:48.768052+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [],
+    "searches": [
+      {
+        "query": "ShutdownSignalException x-message-ttl PRECONDITION_FAILED BillingService",
+        "iteration": 2,
+        "refs": []
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "406",
+          "service": "BillingService"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-15T08:30:12.660Z ERROR [BillingService] [invoice-publisher-1] com.rabbitmq.client.ShutdownSignalException: channel error; protocol method: #method<channel.close>(reply-code=406, reply-text=PRECONDITION_FAILED - inequivalent arg 'x-message-ttl' for queue 'invoices' in vhost '/': received '60000' but current is '30000', class-id=50, method-id=10)\nat com.rabbitmq.client.impl.ChannelN.asyncShutdown(ChannelN.java:517)\nat com.rootcause.billing.InvoicePublisher.declareQueue(InvoicePublisher.java:41)"
+        },
+        "output": {
+          "exception_class": "com.rabbitmq.client.ShutdownSignalException",
+          "service": "BillingService",
+          "failing_file": "ChannelN.java:517",
+          "method": "asyncShutdown",
+          "error_code": "406"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "BillingService"
+        },
+        "output": [],
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [
+      {
+        "iteration": 3,
+        "reason": "final answer does not match the schema: proposed_root_cause.0.confidence_note: Extra inputs are not permitted; proposed_root_cause.1: Input should be a valid dictionary or instance of ClaimEvidence; confidence_note: Field required; remediation_steps: Field required",
+        "action": null
+      }
+    ],
+    "termination": "invalid_output",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 55,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 3893.62,
+      "prompt_tokens": 802,
+      "completion_tokens": 273,
+      "total_tokens": 1075,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 985
+    },
+    {
+      "step": 56,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1699.96,
+      "prompt_tokens": 1437,
+      "completion_tokens": 112,
+      "total_tokens": 1549,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 477
+    },
+    {
+      "step": 57,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 5630.77,
+      "prompt_tokens": 1677,
+      "completion_tokens": 390,
+      "total_tokens": 2067,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1458
+    }
+  ]
+}

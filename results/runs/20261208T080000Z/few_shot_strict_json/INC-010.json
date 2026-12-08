@@ -1,0 +1,106 @@
+{
+  "case_id": "INC-010",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "No runbook or registry entry covers this failure, and the error code is unknown. Not diagnosing.",
+    "remediation_steps": [
+      "Review the Cypher query causing the memory limit issue and optimize it.",
+      "Increase the memory limit for the session if necessary.",
+      "Escalate to the team that owns GraphAnalyticsService: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "491db1dfe125",
+    "user_input": "2026-11-14T07:50:19.220Z ERROR [GraphAnalyticsService] neo4j.exceptions.TransientError: {code: Neo.TransientError.Transaction.LockClientStopped} Lock clientforsession-8821 stopped due to Cypher graph traversal memory limit.",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-08T08:12:20.679023+00:00",
+    "finished_at": "2026-12-08T08:12:26.150514+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [],
+    "searches": [
+      {
+        "query": "GraphAnalyticsService neo4j.exceptions.TransientError Neo.TransientError.Transaction.LockClientStopped",
+        "iteration": 1,
+        "refs": []
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-14T07:50:19.220Z ERROR [GraphAnalyticsService] neo4j.exceptions.TransientError: {code: Neo.TransientError.Transaction.LockClientStopped} Lock clientforsession-8821 stopped due to Cypher graph traversal memory limit."
+        },
+        "output": {
+          "exception_class": "neo4j.exceptions.TransientError",
+          "service": "GraphAnalyticsService",
+          "failing_file": null,
+          "method": null,
+          "error_code": "Neo.TransientError.Transaction.LockClientStopped"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "Neo.TransientError.Transaction.LockClientStopped",
+          "service": "GraphAnalyticsService"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 6,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2173.74,
+      "prompt_tokens": 4078,
+      "completion_tokens": 144,
+      "total_tokens": 4222,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 567
+    },
+    {
+      "step": 7,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1101.34,
+      "prompt_tokens": 4468,
+      "completion_tokens": 63,
+      "total_tokens": 4531,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 282
+    },
+    {
+      "step": 8,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2162.1,
+      "prompt_tokens": 4676,
+      "completion_tokens": 139,
+      "total_tokens": 4815,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 636
+    }
+  ]
+}

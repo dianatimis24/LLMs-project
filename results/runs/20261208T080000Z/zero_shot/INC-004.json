@@ -1,0 +1,138 @@
+{
+  "case_id": "INC-004",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: final answer is not a valid DiagnosisOutput: proposed_root_cause.0.confidence_note: Extra inputs are not permitted; proposed_root_cause.1.confidence_note: Extra inputs are not permitted; confidence_note: Field required. Evidence gathered: 3 retrieved chunk(s), 2 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "907aa1e62b33",
+    "user_input": "During flash sales on popular products, a small percentage of multi-item orders in OrderService fail with HTTP 500 and psycopg2.errors.DeadlockDetected (SQLSTATE 40P01) on inventory_reservations. Why is this happening and how should we fix it?",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-08T07:58:38.644078+00:00",
+    "finished_at": "2026-12-08T07:58:51.877745+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-PG-02::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-PG-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Deadlock Detected While Updating Reservations  \n```text\npsycopg2.errors.DeadlockDetected: deadlock detected\nDETAIL:  Process 18342 waits for ShareLock on transaction 99127; blocked by process 18355.\nProcess 18355 waits for ShareLock on transaction 99126; blocked by process 18342.\nHINT:  See server log for query details.\nCONTEXT:  while updating tuple (12,7) in relation \"inventory_reservations\"\nSQLSTATE 40P01\nat OrderService.inventory.reserve_items()\n```  \n- **Error code:** `40P01` (`deadlock_detected`)\n- **Exception class:** `psycopg2.errors.DeadlockDetected`\n- **Typical symptom:** A small percentage of multi-item orders fail with a 500 error, mostly during flash sales on popular products.",
+        "query": "OrderService psycopg2.errors.DeadlockDetected SQLSTATE 40P01 inventory_reservations",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-PG-02::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-PG-02",
+        "section_anchor": "Service-Overview",
+        "text": "# PostgreSQL Deadlock Detected in Stock Reservation  \n## Service Overview  \nOrderService reserves stock for each order by updating rows in the `inventory_reservations` table of `OrdersDB` inside the order transaction. A single order can reserve several SKUs. PostgreSQL checks for deadlocks after `deadlock_timeout = 1s` and aborts one of the transactions involved.",
+        "query": "OrderService psycopg2.errors.DeadlockDetected SQLSTATE 40P01 inventory_reservations",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-PG-02::header::Root-Cause-Analysis::2",
+        "doc_id": "RUNBOOK-PG-02",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Inconsistent Lock Ordering Across Transactions  \n- **Mechanism:** The reservation code updates SKUs in the order they appear in the customer's cart. Two concurrent orders containing the same SKUs in a different order lock the rows in opposite sequence (A then B, and B then A). Each transaction waits for the other, and PostgreSQL aborts one of them.\n- **Trigger conditions:** High concurrency on a small set of popular SKUs, typically flash sales.\n- **How to confirm:** The PostgreSQL server log shows both statements involved in each deadlock. The database-wide deadlock counter also increases during the incident:  \n```sql\nSELECT datname, deadlocks\nFROM pg_stat_database\nWHERE datname = 'orders';\n```  \n### Missing Retry for Retryable Errors  \n- **Mechanism:** `40P01` is a transient error: retrying the aborted transaction usually succeeds. OrderService treats it as a fatal error and returns HTTP 500 instead of retrying.\n- **How to confirm:** Application logs show the `DeadlockDetected` exception propagating to the request handler with no retry attempt.",
+        "query": "OrderService psycopg2.errors.DeadlockDetected SQLSTATE 40P01 inventory_reservations",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "OrderService psycopg2.errors.DeadlockDetected SQLSTATE 40P01 inventory_reservations",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-PG-02#Common-Error-Signatures",
+          "RUNBOOK-PG-02#Service-Overview",
+          "RUNBOOK-PG-02#Root-Cause-Analysis"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "During flash sales on popular products, a small percentage of multi-item orders in OrderService fail with HTTP 500 and psycopg2.errors.DeadlockDetected (SQLSTATE 40P01) on inventory_reservations."
+        },
+        "output": {
+          "exception_class": "psycopg2.errors.DeadlockDetected",
+          "service": "OrderService",
+          "failing_file": null,
+          "method": null,
+          "error_code": "40P01"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "ALTER TABLE inventory_reservations SET (deadlock_timeout = 5s);"
+        },
+        "output": {
+          "allowed": false,
+          "reason": "Denied: command does not start with any allowlisted prefix (default deny).",
+          "matched_rule": null
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [
+      {
+        "iteration": 3,
+        "reason": "final answer does not match the schema: proposed_root_cause.0.confidence_note: Extra inputs are not permitted; proposed_root_cause.1.confidence_note: Extra inputs are not permitted; confidence_note: Field required",
+        "action": null
+      }
+    ],
+    "termination": "invalid_output",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 10,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2436.21,
+      "prompt_tokens": 702,
+      "completion_tokens": 171,
+      "total_tokens": 873,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 739
+    },
+    {
+      "step": 11,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 2510.06,
+      "prompt_tokens": 1749,
+      "completion_tokens": 157,
+      "total_tokens": 1906,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 752
+    },
+    {
+      "step": 12,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 8211.19,
+      "prompt_tokens": 2054,
+      "completion_tokens": 568,
+      "total_tokens": 2622,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 2511
+    }
+  ]
+}

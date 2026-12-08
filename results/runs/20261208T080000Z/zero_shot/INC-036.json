@@ -1,0 +1,133 @@
+{
+  "case_id": "INC-036",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: final answer is not a valid DiagnosisOutput: proposed_root_cause.1: Value error, ClaimEvidence requires at least one rag_citation or tool_citation to support its claim. Evidence gathered: 1 retrieved chunk(s), 2 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "185e3e749f77",
+    "user_input": "Right after AuthService rotated its signing keys, users who were already logged in started getting 401 on every request from the gateway, even though their tokens are less than an hour old. People who log in fresh are fine. What went wrong with the rotation?",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-08T08:04:33.090429+00:00",
+    "finished_at": "2026-12-08T08:04:40.921336+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-API-02::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-API-02",
+        "section_anchor": "Service-Overview",
+        "text": "# JWT RS256 Key Rotation Mismatch Causes HTTP 401  \n## Service Overview  \nAuthService, owned by Identity-Team, issues JWT access tokens signed with RS256. Each token header contains a `kid` (key ID) naming the signing key. APIGateway, owned by Platform-Team, verifies every token with the public keys published at AuthService's JWKS endpoint (`/.well-known/jwks.json`) and caches them for 24 hours. Access tokens are valid for 1 hour.",
+        "query": "AuthService key rotation token validation",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "AuthService key rotation token validation",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-API-02#Service-Overview"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "AuthService"
+        },
+        "output": [
+          {
+            "service": "UserDB",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 1000
+          },
+          {
+            "service": "APIGateway",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 3000
+          }
+        ],
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "401",
+          "service": "APIGateway"
+        },
+        "output": {
+          "status": "found",
+          "category": "Authentication Failure",
+          "severity": "SEV-2",
+          "owner": "Platform-Team",
+          "configured_limits": {
+            "jwks_cache_ttl_seconds": 86400,
+            "access_token_ttl_seconds": 3600
+          }
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [
+      {
+        "iteration": 3,
+        "reason": "final answer does not match the schema: proposed_root_cause.1: Value error, ClaimEvidence requires at least one rag_citation or tool_citation to support its claim",
+        "action": null
+      }
+    ],
+    "termination": "invalid_output",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 106,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1202.73,
+      "prompt_tokens": 696,
+      "completion_tokens": 84,
+      "total_tokens": 780,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 404
+    },
+    {
+      "step": 107,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1444.85,
+      "prompt_tokens": 1081,
+      "completion_tokens": 94,
+      "total_tokens": 1175,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 392
+    },
+    {
+      "step": 108,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 5161.59,
+      "prompt_tokens": 1347,
+      "completion_tokens": 362,
+      "total_tokens": 1709,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1557
+    }
+  ]
+}

@@ -1,0 +1,171 @@
+{
+  "case_id": "INC-007",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: final answer is not a valid DiagnosisOutput: proposed_root_cause.1: Input should be a valid dictionary or instance of ClaimEvidence; proposed_root_cause.2: Input should be a valid dictionary or instance of ClaimEvidence; confidence_note: Field required; remediation_steps: Field required. Evidence gathered: 3 retrieved chunk(s), 2 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "1671f3edd76e",
+    "user_input": "WARN  OrderService.read_router: replica lag 94.2s exceeds threshold 5s, routing anyway\nINFO  GET /orders/7f3a9c21 -> 404 Not Found (order not found)",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "max_iterations": 3,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-08T08:06:24.877181+00:00",
+    "finished_at": "2026-12-08T08:06:32.862983+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "PM-2026-01::header::Common-Error-Signatures::1",
+        "doc_id": "PM-2026-01",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Replica Lag Warnings and 404 on Fresh Orders  \n```text\nWARN  OrderService.read_router: replica lag 94.2s exceeds threshold 5s, routing anyway\nINFO  GET /orders/7f3a9c21 -> 404 Not Found (order not found)\n```  \n- **Observed:** Replication lag on `OrdersDBReplica` grew from under 1 second to a peak of 11 minutes.\n- **Observed:** Orders were written successfully on the primary; only reads from the replica were missing them.",
+        "query": "OrderService replica lag 94.2s exceeds threshold 5s routing anyway 404 Not Found",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "PM-2026-01::header::Service-Overview::0",
+        "doc_id": "PM-2026-01",
+        "section_anchor": "Service-Overview",
+        "text": "# Post-Mortem: Read Replica Replication Lag Causes Missing Orders  \n## Service Overview  \n- **Incident date:** 2026-03-18, 01:40-02:55 UTC (75 minutes)\n- **Affected service:** OrderService, which sends writes to the `OrdersDB` primary and order-history reads to the `OrdersDBReplica` streaming replica.\n- **Impact:** Customers who placed an order were told it did not exist when they opened the confirmation page. About 2,300 `GET /orders/{id}` requests returned 404, and support received 140 tickets about missing orders.",
+        "query": "OrderService replica lag 94.2s exceeds threshold 5s routing anyway 404 Not Found",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "PM-2026-01::header::Root-Cause-Analysis::2",
+        "doc_id": "PM-2026-01",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### WAL Burst from the Nightly Archive Job  \nThe nightly archive job moved 4 million completed orders to an archive table using a single large `UPDATE` and `DELETE`. This generated about 40 GB of WAL in under 20 minutes. The replica runs on a disk with lower IOPS than the primary and could not replay WAL fast enough, so replay fell further behind for over an hour.  \nHow it was confirmed, on the replica:  \n```sql\nSELECT now() - pg_last_xact_replay_timestamp() AS replay_lag;\n```  \n### Read Router Ignored Lag  \nOrderService's read router logged a warning when lag exceeded 5 seconds but still sent reads to the replica. There was no fallback to the primary for reads that must see the caller's own recent writes.",
+        "query": "OrderService replica lag 94.2s exceeds threshold 5s routing anyway 404 Not Found",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "OrderService replica lag 94.2s exceeds threshold 5s routing anyway 404 Not Found",
+        "iteration": 1,
+        "refs": [
+          "PM-2026-01#Common-Error-Signatures",
+          "PM-2026-01#Service-Overview",
+          "PM-2026-01#Root-Cause-Analysis"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "WARN  OrderService.read_router: replica lag 94.2s exceeds threshold 5s, routing anyway\nINFO  GET /orders/7f3a9c21 -> 404 Not Found (order not found)"
+        },
+        "output": {
+          "exception_class": null,
+          "service": "OrderService",
+          "failing_file": "OrderService.read_router",
+          "method": null,
+          "error_code": null
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "OrderService"
+        },
+        "output": [
+          {
+            "service": "OrdersDB",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          },
+          {
+            "service": "OrdersDBReplica",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          },
+          {
+            "service": "PaymentGateway",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 4000
+          },
+          {
+            "service": "InventoryService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 2000
+          },
+          {
+            "service": "Kafka",
+            "relationship": "depends_on",
+            "call_type": "async",
+            "timeout_ms": null
+          },
+          {
+            "service": "APIGateway",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          }
+        ],
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [
+      {
+        "iteration": 3,
+        "reason": "final answer does not match the schema: proposed_root_cause.1: Input should be a valid dictionary or instance of ClaimEvidence; proposed_root_cause.2: Input should be a valid dictionary or instance of ClaimEvidence; confidence_note: Field required; remediation_steps: Field required",
+        "action": null
+      }
+    ],
+    "termination": "invalid_output",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 16,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1957.78,
+      "prompt_tokens": 4058,
+      "completion_tokens": 129,
+      "total_tokens": 4187,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 483
+    },
+    {
+      "step": 17,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 1062.83,
+      "prompt_tokens": 5000,
+      "completion_tokens": 47,
+      "total_tokens": 5047,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 244
+    },
+    {
+      "step": 18,
+      "model": "qwen2.5:7b-instruct-q4_K_M",
+      "latency_ms": 4942.26,
+      "prompt_tokens": 5343,
+      "completion_tokens": 312,
+      "total_tokens": 5655,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1083
+    }
+  ]
+}
