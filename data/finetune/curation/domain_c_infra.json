@@ -1,0 +1,73 @@
+{
+  "domain": "domain_c_infra",
+  "audited": true,
+  "notes": "Domain C (Docker / Kubernetes / infrastructure) manual audit, RC-24. Every v00 trace read end to end with --audit domain_c_infra. Queries rewritten where the heuristic kept kubectl output words (Reason, pod names) or named the wrong failure (INC-024 is a liveness timeout, not a CrashLoopBackOff); registry claims now quote a sentence about the configured probe or eviction threshold instead of a kubectl table row. Kept as generated after review: tool arguments (exactly expected_tool_calls), remediation commands (runbook, allowlisted), INC-021 quotes, the INC-022 abstention.",
+  "phrasings": [
+    "Kubernetes problem in production, can you find the root cause?\n\n{input}",
+    "{input}\n\nWhat is causing this, and what is the safest next step on the cluster?",
+    "Our pods are unhappy. Here is what kubectl shows:\n{input}",
+    "Can you diagnose this? It keeps coming back.\n\n{input}",
+    "{input}\n\nIs there a runbook for this?",
+    "Platform on-call here, I need a root cause before I touch the cluster:\n{input}",
+    "Got this from the cluster alerts:\n\n{input}"
+  ],
+  "cases": {
+    "INC-021": {
+      "note": "Query kept the kubectl field name \"Reason\".",
+      "queries": [
+        "RecommendationService OOMKilled exit code 137 JVM heap container memory limit",
+        "Java service OOMKilled restart loop without OutOfMemoryError in the logs"
+      ]
+    },
+    "INC-022": {
+      "note": "Out of scope (frontend hydration). Query kept generic words (Browser console, Uncaught); the abstention itself is correct and unchanged.",
+      "queries": [
+        "StorefrontWeb hydration mismatch server rendered UI",
+        "Hydration failed initial UI does not match server render StorefrontWeb"
+      ]
+    },
+    "INC-023": {
+      "note": "Query was thin; claim 0 (liveness probe settings) quoted a kubectl table row, now the event that shows the liveness probe killing the container.",
+      "queries": [
+        "InventoryService CrashLoopBackOff liveness probe connection refused after deploy",
+        "new pods never become ready after release, liveness probe kills the container InventoryService"
+      ],
+      "snippets": {
+        "0": "Normal   Killing    Container inventory failed liveness probe, will be restarted"
+      }
+    },
+    "INC-024": {
+      "note": "Query named CrashLoopBackOff, but the input is a liveness timeout on all pods at once; claim 0 now quotes the sentence that describes exactly that.",
+      "queries": [
+        "InventoryService liveness probe timed out, all pods restarted together, InventoryDB latency",
+        "all pods restart at once on liveness timeout while the database is slow"
+      ],
+      "snippets": {
+        "0": {
+          "section": "Root-Cause-Analysis",
+          "snippet": "Liveness failures show timeouts rather than connection refused, across all pods at the same time."
+        }
+      }
+    },
+    "INC-025": {
+      "note": "Query contained the pod name; claim 0 (10% eviction threshold) now quotes the eviction message with the threshold.",
+      "queries": [
+        "ImageService Evicted, node low on ephemeral-storage",
+        "pod evicted for node disk pressure ephemeral-storage image-service"
+      ],
+      "snippets": {
+        "0": "The node was low on resource: ephemeral-storage. Threshold quantity: 10%, available: 7%."
+      }
+    },
+    "INC-026": {
+      "note": "Query kept a sentence fragment (\"checkout pods keep\"); claim 0 now quotes the eviction message with the threshold.",
+      "queries": [
+        "pods evicted on worker-node-3, ephemeral-storage, node disk pressure",
+        "unrelated pods evicted, which workload is filling the node disk"
+      ],
+      "snippets": {
+        "0": "The node was low on resource: ephemeral-storage. Threshold quantity: 10%, available: 7%."
+      }
+    }
+  }
+}
