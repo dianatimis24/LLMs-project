@@ -1,0 +1,22 @@
+flowchart TD
+    SRC["New or edited Markdown file in data/runbooks/<br/>(runbooks and post-mortems; _TEMPLATE.md is ignored)"]
+    SRC --> HASH["<b>1. Change detection</b><br/>SHA-256 of the file, compared with<br/>ingestion_manifest.db (SQLite: doc_id, sha256, chunk_count)"]
+    HASH -- "same hash" --> SKIP["SKIPPED<br/>no embedding, no ChromaDB call"]
+    HASH -- "new file or hash changed" --> VAL{{"<b>2. Validation</b> (validate_runbook)<br/>UTF-8 text · front matter doc_id = file name<br/>4 required ## sections · content left after stripping"}}
+    VAL -- "problems" --> INV["INVALID: reasons logged, CLI exits 1<br/>not indexed, manifest unchanged<br/>(old chunks stay searchable; retried once fixed)"]
+    VAL -- "valid" --> PRE["<b>3. Preprocessing</b> (strip_non_content)<br/>remove YAML front matter and HTML comments"]
+    PRE --> HDR["<b>4a. Header-aware chunking</b><br/>split on # and ##, anchors Title-Case-Hyphen<br/>long sections: 512-token fallback, 64 overlap"]
+    PRE --> NAI["<b>4b. Naive chunking</b> (Exp 1 baseline)<br/>500 characters, 50 overlap"]
+    HDR --> EMB["<b>5. Embedding</b><br/>BAAI/bge-small-en-v1.5, normalized vectors"]
+    NAI --> EMB
+    EMB --> IDX["<b>6. Indexing</b><br/>delete the stale chunks of this doc_id<br/>upsert into ChromaDB (cosine): runbooks_header / runbooks_naive"]
+    IDX --> REC["Record the new hash and chunk count in the manifest<br/>status NEW or UPDATED"]
+    REC -.-> RET["At query time (src/retriever.py): dense search in ChromaDB<br/>+ BM25 index rebuilt in memory on start and when the collection size changes"]
+    CI["CI (pytest): every committed runbook passes validate_runbook;<br/>error registry, topology and command allowlist cover<br/>the services and error codes in the runbooks' front matter"] -.- VAL
+
+    classDef stop fill:#f6f6f6,stroke:#999,color:#333
+    classDef bad fill:#fdecea,stroke:#c0392b,color:#333
+    classDef note fill:#eef6ff,stroke:#5b8def,color:#333
+    class SKIP stop
+    class INV bad
+    class CI,RET note
