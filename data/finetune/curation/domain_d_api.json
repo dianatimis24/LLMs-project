@@ -1,0 +1,50 @@
+{
+  "domain": "domain_d_api",
+  "audited": true,
+  "notes": "Domain D (gRPC / auth / API gateway) manual audit, RC-24. Every v00 trace read end to end with --audit domain_d_api. Queries rewritten where the heuristic kept log field names (order_id, latency_ms) or sentence fragments (\"Right autoscaler added\"); INC-035 claim 1 now quotes the sentence that states the 24-hour cache and the missing refresh. The DEADLINE_EXCEEDED status line is confirmed by hand as the evidence for the INC-033 registry claim. Kept as generated after review: tool arguments (exactly expected_tool_calls), remediation commands (runbook, allowlisted; the scale-out step is the runbook's mitigation), INC-037 quotes, the INC-039 abstention.",
+  "phrasings": [
+    "API or auth problem in production, can you find the root cause?\n\n{input}",
+    "{input}\n\nWhat is causing this, and what is the safest next step?",
+    "Users are getting errors at the gateway. Logs below:\n{input}",
+    "Can you diagnose this? Checkout depends on it.\n\n{input}",
+    "{input}\n\nIs there a runbook for this?",
+    "Need a root cause before we roll anything back:\n{input}",
+    "Got this from the gateway alerts:\n\n{input}"
+  ],
+  "cases": {
+    "INC-031": {
+      "note": "Query kept the log field name order_id.",
+      "queries": [
+        "PaymentGateway DEADLINE_EXCEEDED payment authorization FraudDetectionService",
+        "gRPC deadline exceeded on authorize calls to the fraud detection service"
+      ]
+    },
+    "INC-033": {
+      "note": "Query kept log field names (order_id, latency_ms); claim 0 (2000 ms deadline, 3 retries): the DEADLINE_EXCEEDED status line is the exact signature, confirmed by hand.",
+      "queries": [
+        "PaymentGateway DEADLINE_EXCEEDED after 2000 ms on new fraud-detection-service pods",
+        "authorize fails after exactly 2 seconds only on newly started FraudDetectionService pods"
+      ],
+      "snippets": {
+        "0": "status = StatusCode.DEADLINE_EXCEEDED"
+      }
+    },
+    "INC-034": {
+      "note": "Symptom-only input: the heuristic query was a sentence fragment (\"Right autoscaler added\").",
+      "queries": [
+        "payment authorizations time out after fraud detection scale-out, only new pods fail",
+        "FraudDetectionService new pods slow after autoscaler, PaymentGateway timeouts"
+      ]
+    },
+    "INC-035": {
+      "note": "Query kept fragments of the warning; claim 1 quoted a sentence that ends in a colon, now the sentence that states the 24-hour cache and the missing refresh.",
+      "queries": [
+        "APIGateway JWT verification failed no matching key for kid in cached JWKS",
+        "401 for new tokens after signing key rotation, gateway JWKS cache"
+      ],
+      "snippets": {
+        "1": "APIGateway still had the old JWKS cached for up to 24 hours and does not refresh it when it sees an unknown kid."
+      }
+    }
+  }
+}
