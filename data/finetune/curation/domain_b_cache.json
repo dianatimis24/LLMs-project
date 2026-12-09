@@ -1,0 +1,68 @@
+{
+  "domain": "domain_b_cache",
+  "audited": true,
+  "notes": "Domain B (Redis / Kafka) manual audit, RC-24. Every v00 trace read end to end with --audit domain_b_cache. Search queries rewritten where the heuristic kept log fragments; quotes replaced where they did not state the claim. Kept as generated after review: tool arguments (exactly expected_tool_calls), remediation commands (runbook, allowlisted), INC-013 quotes and the INC-019 abstention.",
+  "phrasings": [
+    "Redis or Kafka issue in production, can you find the root cause?\n\n{input}",
+    "{input}\n\nWhat is causing this, and what is the safest next step?",
+    "Our cache / messaging layer is acting up. Details below:\n{input}",
+    "Can you diagnose this? It keeps happening.\n\n{input}",
+    "{input}\n\nIs there a runbook for this?",
+    "Incident on the platform dashboard, I need a root cause:\n{input}",
+    "Paging you about this one:\n\n{input}"
+  ],
+  "cases": {
+    "INC-011": {
+      "note": "Query kept log fragments (\"allowed used\").",
+      "queries": [
+        "CartService Redis OOM command not allowed maxmemory",
+        "CartCache Redis out of memory writes rejected noeviction"
+      ]
+    },
+    "INC-015": {
+      "note": "Query kept fragments of the exception message; claim 0 quoted the first half of the exception, now the line that names max.poll.interval.ms.",
+      "queries": [
+        "NotificationService CommitFailedException consumer group rebalance max.poll.interval.ms",
+        "Kafka consumer group keeps rebalancing, offset commit failed NotificationService"
+      ],
+      "snippets": {
+        "0": "poll() was longer than the configured max.poll.interval.ms."
+      }
+    },
+    "INC-017": {
+      "note": "Query had the logger name (o.a.k.c.c.KafkaConsumer). Claim 0 (the service has a DLQ) quoted the exception line, claim 2 (producer sends null) quoted the registry setting; quote the sentences that state each fact.",
+      "queries": [
+        "ShippingService RecordDeserializationException poll order-events partition stuck",
+        "Kafka deserialization error same offset retried, dead letter queue not used"
+      ],
+      "snippets": {
+        "0": {
+          "section": "Root-Cause-Analysis",
+          "snippet": "ShippingService had a dead letter queue (order-events.dlq), but it was only used for errors raised inside the message handler."
+        },
+        "2": "An OrderService release made shipping_address.postal_code optional to support countries without postal codes, and started sending null for it."
+      }
+    },
+    "INC-018": {
+      "note": "Symptom-only input: the heuristic query kept story words (release, shipments). Queries now describe the symptom; claim 0 quoted the tail of the exception, now the sentence about ShippingService and its topic.",
+      "queries": [
+        "ShippingService consumer lag growing on one partition, dead letter queue empty",
+        "Kafka consumer group lag stuck on a single partition poison pill ShippingService",
+        "shipping-service partition lag grows while other partitions are at zero"
+      ],
+      "snippets": {
+        "0": {
+          "section": "Root-Cause-Analysis",
+          "snippet": "ShippingService had a dead letter queue (order-events.dlq), but it was only used for errors raised inside the message handler."
+        }
+      }
+    },
+    "INC-019": {
+      "note": "Out of scope (RabbitMQ). Query had protocol fragments; the abstention itself is correct and unchanged.",
+      "queries": [
+        "BillingService RabbitMQ ShutdownSignalException PRECONDITION_FAILED inequivalent arg x-message-ttl",
+        "RabbitMQ queue declare 406 PRECONDITION_FAILED BillingService"
+      ]
+    }
+  }
+}
