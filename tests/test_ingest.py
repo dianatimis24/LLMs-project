@@ -291,3 +291,121 @@ def test_real_runbooks_have_no_front_matter_chunk():
             continue
         anchors = {c.metadata["section_anchor"] for c in chunk_file(path, chunk_mode="header")}
         assert "Overview" not in anchors, path.name
+
+
+# ---------------------------------------------------------------------------
+# Validation before indexing (Milestone 2 feedback: "how new or updated data is validated")
+# ---------------------------------------------------------------------------
+from src.ingest import REQUIRED_SECTIONS, ingest_runbooks_to_chroma, validate_runbook  # noqa: E402
+
+VALID_RUNBOOK = """---
+doc_id: RUNBOOK-TEST-01
+doc_type: runbook
+---
+
+# Test Failure
+
+## Service Overview
+TestService writes to TestDB.
+
+## Common Error Signatures
+ERROR TestService: boom (TEST_42)
+
+## Root Cause Analysis
+The pool is too small.
+
+## Playbook Remediation
+Run `kubectl get pods -n test`.
+"""
+
+
+def _write(tmp_path: Path, name: str, text: str | bytes) -> Path:
+    path = tmp_path / name
+    path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+    return path
+
+
+def test_valid_runbook_has_no_problems(tmp_path: Path):
+    assert validate_runbook(_write(tmp_path, "RUNBOOK-TEST-01.md", VALID_RUNBOOK)) == []
+
+
+def test_every_committed_runbook_is_valid():
+    for path in sorted(Path("data/runbooks").glob("*.md")):
+        if not path.name.startswith("_"):
+            assert validate_runbook(path) == [], path.name
+
+
+def test_validation_rejects_non_utf8(tmp_path: Path):
+    path = _write(tmp_path, "RUNBOOK-TEST-01.md", VALID_RUNBOOK.encode("utf-8") + "café".encode("latin-1"))
+    [problem] = validate_runbook(path)
+    assert "not UTF-8" in problem
+
+
+def test_validation_rejects_missing_or_mismatched_front_matter(tmp_path: Path):
+    no_front_matter = VALID_RUNBOOK.split("---\n", 2)[2]
+    assert any("front matter" in p for p in validate_runbook(_write(tmp_path, "RUNBOOK-TEST-01.md", no_front_matter)))
+    renamed = _write(tmp_path, "RUNBOOK-TEST-02.md", VALID_RUNBOOK)
+    assert any("does not match the file name" in p for p in validate_runbook(renamed))
+
+
+@pytest.mark.parametrize("section", REQUIRED_SECTIONS)
+def test_validation_rejects_a_missing_required_section(tmp_path: Path, section: str):
+    text = VALID_RUNBOOK.replace(f"## {section}", f"### {section}")
+    problems = validate_runbook(_write(tmp_path, "RUNBOOK-TEST-01.md", text))
+    assert problems == [f"missing required section(s): ## {section}"]
+
+
+def test_validation_rejects_an_empty_document(tmp_path: Path):
+    text = "---\ndoc_id: RUNBOOK-TEST-01\n---\n<!-- only a comment -->\n"
+    problems = validate_runbook(_write(tmp_path, "RUNBOOK-TEST-01.md", text))
+    assert any("no content" in p for p in problems)
+
+
+@pytest.fixture
+def chroma_tmp(tmp_path: Path, monkeypatch, fake_embedder):
+    monkeypatch.setattr(ingest_module, "_chroma_client", None, raising=False)
+    yield tmp_path
+    monkeypatch.setattr(ingest_module, "_chroma_client", None, raising=False)
+
+
+def _ingest(root: Path):
+    return ingest_runbooks_to_chroma(runbooks_dir=root / "runbooks", manifest_db_path=root / "manifest.db",
+                                     chroma_persist_dir=root / "chroma", modes=("header",))
+
+
+def test_invalid_document_is_not_indexed_and_is_retried_once_fixed(chroma_tmp: Path):
+    runbooks = chroma_tmp / "runbooks"
+    runbooks.mkdir()
+    path = _write(runbooks, "RUNBOOK-TEST-01.md", VALID_RUNBOOK)
+    [first] = _ingest(chroma_tmp)
+    assert first.status == "new" and first.chunk_counts["header"] > 0
+    collection = ingest_module.get_collection("header", client=ingest_module.get_chroma_client(chroma_tmp / "chroma"))
+    indexed = collection.count()
+
+    # an update that breaks the template: reported, not indexed, old chunks stay searchable
+    _write(runbooks, "RUNBOOK-TEST-01.md", VALID_RUNBOOK.replace("## Root Cause Analysis", "## Notes"))
+    [broken] = _ingest(chroma_tmp)
+    assert broken.status == "invalid" and broken.chunk_counts == {}
+    assert "## Root Cause Analysis" in broken.problems[0]
+    assert collection.count() == indexed
+    assert IngestionManifest(chroma_tmp / "manifest.db").get_stored_hash("RUNBOOK-TEST-01") != compute_sha256(path)
+
+    # the manifest was not updated, so the fixed file is picked up again
+    _write(runbooks, "RUNBOOK-TEST-01.md", VALID_RUNBOOK + "\nMore detail.\n")
+    [fixed] = _ingest(chroma_tmp)
+    assert fixed.status == "updated"
+    [again] = _ingest(chroma_tmp)
+    assert again.status == "skipped"
+
+
+def test_run_cli_reports_invalid_documents_and_fails(monkeypatch, caplog):
+    def fake_ingest(**kwargs):
+        return [IngestResult(doc_id="RUNBOOK-A", status="new", chunk_counts={"header": 3}),
+                IngestResult(doc_id="RUNBOOK-B", status="invalid", problems=["missing required section(s): ## Root Cause Analysis"])]
+
+    monkeypatch.setattr(ingest_module, "ingest_runbooks_to_chroma", fake_ingest)
+    with caplog.at_level(logging.INFO, logger="src.ingest"):
+        exit_code = run_cli(["--dir", "data/runbooks", "--mode", "header"])
+    assert exit_code == 1
+    assert "INVALID: RUNBOOK-B (not indexed): missing required section(s): ## Root Cause Analysis" in caplog.text
+    assert "invalid=1" in caplog.text
