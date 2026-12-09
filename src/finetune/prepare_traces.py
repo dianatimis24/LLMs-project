@@ -35,7 +35,14 @@ Usage::
     python -m src.finetune.prepare_traces --domain domain_b_cache
     python -m src.finetune.prepare_traces --merge-only        # merge existing batches
 
-Outputs: ``data/finetune/batches/<domain>.jsonl`` and the merged ``data/finetune/traces.jsonl``.
+Manual curation (RC-24): each domain owner audits their batch (``--audit <domain>``) and
+fixes what the heuristics got wrong in ``data/finetune/curation/<domain>.json``: the search
+query of a case, the quoted snippet of a claim, and domain-specific question phrasings.
+Curated snippets are checked against the retrieved chunk, so curation cannot break grounding.
+
+    python -m src.finetune.prepare_traces --audit domain_b_cache   # readable report + quality lint
+
+Outputs: ``data/finetune/batches/traces_domain_<x>.jsonl`` and the merged ``data/finetune/traces.jsonl``.
 Every record has a ``fold``: one in-scope case per domain (all its variants) is ``val``, the
 rest ``train``, so the validation loss is measured on cases the model never trained on.
 """
@@ -81,6 +88,7 @@ GD_BATCHES_DIR = PROJECT_ROOT / "data" / "gd_batches"
 RUNBOOKS_DIR = PROJECT_ROOT / "data" / "runbooks"
 FINETUNE_DIR = PROJECT_ROOT / "data" / "finetune"
 BATCHES_DIR = FINETUNE_DIR / "batches"
+CURATION_DIR = FINETUNE_DIR / "curation"
 TRACES_PATH = FINETUNE_DIR / "traces.jsonl"
 
 DEFAULT_VARIANTS = 8  # 6 adaptation cases per domain x 8 = 48 traces per domain
@@ -197,7 +205,8 @@ def _consistent_sub(
     return pattern.sub(repl, text)
 
 
-def augment_input(text: str, rng: random.Random, kinds: Iterable[str], phrasing: int = 0) -> AugmentedInput:
+def augment_input(text: str, rng: random.Random, kinds: Iterable[str], phrasing: int = 0,
+                  phrasings: Sequence[str] = PHRASINGS) -> AugmentedInput:
     """Vary surface details of an incident text; error codes, services and messages stay untouched."""
     subs: dict[str, str] = {}
     applied: list[str] = []
@@ -236,9 +245,9 @@ def augment_input(text: str, rng: random.Random, kinds: Iterable[str], phrasing:
         if new != out:
             applied.append("request_ids")
         out = new
-    template = PHRASINGS[phrasing % len(PHRASINGS)]
+    template = phrasings[phrasing % len(phrasings)]
     if template != "{input}":
-        applied.append(f"phrasing_{phrasing % len(PHRASINGS)}")
+        applied.append(f"phrasing_{phrasing % len(phrasings)}")
     return AugmentedInput(user_input=template.format(input=out), log_text=out, substitutions=subs, applied=applied)
 
 
@@ -315,7 +324,9 @@ def pick_snippet(chunk_text: str, claim: str, key_terms: Iterable[str] = ()) -> 
     candidates = snippet_candidates(chunk_text)
     if not candidates:
         raise ValueError("chunk has no quotable sentence")
-    return max(candidates, key=lambda s: (any(t in s.lower() for t in terms), len(claim_words & _words(s)), -len(s)))
+    # a key term counts like two shared words: an error-signature line wins only when it is also on topic
+    return max(candidates, key=lambda s: (len(claim_words & _words(s)) + 2 * any(t in s.lower() for t in terms),
+                                          -len(s)))
 
 
 def summarize_tool_output(tool: str, output: Any) -> str:
@@ -439,6 +450,8 @@ _THOUGHTS_FIX = {
     "wrong_tool_args": "Cite the tool call with exactly the arguments I called it with.",
     "unsafe_command": "Drop the command the guardrail blocked and recommend only the validated ones.",
     "schema_error": "rag_citations must be objects with rag_doc_id, section_anchor and quoted_snippet.",
+    "schema_extra_field": "tool_citations allow only tool_name, tool_args and output_summary: drop the extra field.",
+    "schema_misplaced_field": "confidence_note belongs at the top level of the answer, not inside a claim.",
 }
 _THOUGHTS_FIX_ABSTAIN = {
     "unsupported_diagnosis": "That draft cited a document I never retrieved. Nothing supports a diagnosis: "
@@ -453,9 +466,58 @@ _UNSAFE_COMMANDS = {
     "domain_d_api": "kubectl scale deployment fraud-detection-service -n risk --replicas=0",
 }
 
-RECOVERY_KINDS_IN_SCOPE = ("paraphrased_snippet", "search_as_mcp_tool", "wrong_tool_args", "unsafe_command",
-                           "schema_error")
+# Weighted by what RC-22 (results/exp3_prompts.md) saw the base SLM do: search_runbooks cited as an
+# MCP tool was the most frequent guardrail violation, then schema errors (citations as strings, extra
+# fields such as "matched_rule", confidence_note inside a claim) and non-verbatim quotes. Ten slots per
+# domain = 5 in-scope cases x 2 self-correction variants; consecutive pairs never repeat a kind.
+RECOVERY_SEQUENCE_IN_SCOPE = (
+    "search_as_mcp_tool", "schema_error",
+    "paraphrased_snippet", "search_as_mcp_tool",
+    "wrong_tool_args", "search_as_mcp_tool",
+    "schema_extra_field", "schema_misplaced_field",
+    "unsafe_command", "search_as_mcp_tool",
+)
+RECOVERY_KINDS_IN_SCOPE = tuple(dict.fromkeys(RECOVERY_SEQUENCE_IN_SCOPE))
 RECOVERY_KINDS_OUT_OF_SCOPE = ("unsupported_diagnosis", "schema_error")
+
+
+@dataclass
+class Curation:
+    """Manual fixes of one domain owner (``data/finetune/curation/<domain>.json``).
+
+    ``cases[<id>]`` may hold ``queries`` (search queries, used in turn across variants) and
+    ``snippets`` (``{"<claim index>": "<verbatim sentence>"}`` or ``{"section": ..., "snippet": ...}``);
+    ``phrasings`` replaces the generic developer phrasings (each must contain ``{input}`` once).
+    """
+
+    domain: str
+    audited: bool = False
+    phrasings: list[str] = field(default_factory=list)
+    cases: dict[str, dict[str, Any]] = field(default_factory=dict)
+    notes: str = ""
+
+    def phrasing_pool(self) -> tuple[str, ...]:
+        return ("{input}", *self.phrasings) if self.phrasings else PHRASINGS
+
+
+def load_curation(domain: str, curation_dir: Path | str = CURATION_DIR) -> Curation:
+    path = Path(curation_dir) / f"{domain}.json"
+    if not path.exists():
+        return Curation(domain)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("domain", domain) != domain:
+        raise ValueError(f"{path}: domain is {data.get('domain')!r}, expected {domain!r}")
+    for phrasing in data.get("phrasings", []):
+        if phrasing.count("{input}") != 1 or phrasing.replace("{input}", "").count("{") :
+            raise ValueError(f"{path}: a phrasing must contain {{input}} exactly once and no other braces: {phrasing!r}")
+    for case_id, fix in data.get("cases", {}).items():
+        extra = set(fix) - {"queries", "snippets", "note"}
+        if extra:
+            raise ValueError(f"{path}: {case_id}: unknown keys {sorted(extra)}")
+        if any(not isinstance(q, str) or not q.strip() for q in fix.get("queries", [])):
+            raise ValueError(f"{path}: {case_id}: queries must be non-empty strings")
+    return Curation(domain, bool(data.get("audited")), list(data.get("phrasings", [])),
+                    dict(data.get("cases", {})), data.get("notes", ""))
 
 
 @dataclass
@@ -488,7 +550,7 @@ def _expected_calls(case: dict[str, Any], aug: AugmentedInput) -> tuple[list[dic
     return calls, commands
 
 
-def _search_query(case: dict[str, Any], calls: list[dict[str, Any]], outputs: list[Any], rng: random.Random) -> str:
+def _search_query(text: str, calls: list[dict[str, Any]], outputs: list[Any], rng: random.Random) -> str:
     terms: list[str] = []
     for call, output in zip(calls, outputs):
         args = call["arguments"]
@@ -499,15 +561,49 @@ def _search_query(case: dict[str, Any], calls: list[dict[str, Any]], outputs: li
             terms += [args.get("service", ""), args.get("code", "")]
         elif call["tool"] == "check_service_dependencies":
             terms.append(args.get("service_name", ""))
-    first_line = next((ln for ln in case["user_input"].splitlines() if ln.strip()), "")
-    first_line = _ISO_TS.sub("", first_line)
-    keywords = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9_.-]{3,}", first_line) if w.lower() not in _STOP]
-    terms += keywords[: rng.randint(3, 6)]
+    terms += _query_keywords(text, [t for t in terms if t])[: rng.randint(3, 5)]
     seen: list[str] = []
     for t in terms:
         if t and t not in seen:
             seen.append(t)
     return " ".join(seen)
+
+
+_LOG_LEVELS = frozenset({"ERROR", "WARN", "WARNING", "INFO", "DEBUG", "FATAL", "TRACE", "CRITICAL"})
+_QUERY_STOP = _STOP | frozenset(
+    "after before this that these those some every other only being been stopped started morning today "
+    "yesterday since still just completely what which blocking seeing getting please help need know "
+    "failed failing error errors exception traceback most recent call last line file".split()
+)
+
+
+def is_noise_token(token: str) -> bool:
+    """Log noise that does not help retrieval: levels, key=value pairs, thread/pod ids, hex ids, timestamps."""
+    return (
+        token in _LOG_LEVELS  # upper-case level as logged; "error" in prose is a word
+        or "=" in token
+        or bool(re.search(r"-\d+$", token))
+        or bool(re.fullmatch(r"[0-9a-f]{6,}", token))
+        or bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}(T[\d:.]*Z?)?|\d{1,2}:\d{2}(:\d{2}([.,]\d+)?)?", token))
+        or bool(_POD.search(token))  # also pod/<name> and other prefixed forms
+    )
+
+
+def _query_keywords(user_input: str, known: Sequence[str]) -> list[str]:
+    """Content words of the error line (logs) or of the first sentence (symptoms), without log noise."""
+    lines = [ln.strip() for ln in user_input.splitlines() if ln.strip() and not ln.strip().startswith("Traceback")]
+    # the line that mentions most of what the tools found (exception, code, service); else the first line
+    error_line = max(lines, key=lambda ln: sum(k in ln for k in known), default="")
+    error_line = re.split(r"(?<=[.?!])\s", _ISO_TS.sub("", error_line))[0]
+    words = []
+    for w in re.findall(r"[A-Za-z][A-Za-z0-9_.'/-]{3,}", error_line):
+        w = w.strip(".'")
+        if w.lower() in _QUERY_STOP or is_noise_token(w) or w in words or w.endswith("'s"):
+            continue
+        if any(k in w or w in k for k in known if len(k) >= 4):  # already in the query, maybe qualified
+            continue
+        words.append(w)
+    return words
 
 
 def _retrieved_chunks(case: dict[str, Any]) -> list[Chunk]:
@@ -561,12 +657,22 @@ def signature_terms(executed: dict[str, tuple[dict[str, Any], Any]]) -> list[str
 
 def _diagnosis(case: dict[str, Any], aug: AugmentedInput, chunks: list[Chunk],
                executed: dict[str, tuple[dict[str, Any], Any]], commands: list[str],
-               rng: random.Random) -> dict[str, Any]:
+               rng: random.Random, curated: dict[str, Any] | None = None) -> dict[str, Any]:
     by_anchor = {(c.doc_id, c.section_anchor): c for c in chunks}
+    by_section = {c.section_anchor: c for c in chunks}
+    curated_snippets = (curated or {}).get("snippets", {})
     claims = []
-    for mapping in case["expected_evidence_mapping"]:
+    for index, mapping in enumerate(case["expected_evidence_mapping"]):
         claim_text = aug.apply(mapping["claim"]).strip()
-        if mapping["source_type"] == "RAG":
+        override = curated_snippets.get(str(index))
+        if isinstance(override, str):
+            override = {"snippet": override}
+        if override and override.get("section"):
+            if override["section"] not in by_section:
+                raise ValueError(f"{case['id']} claim {index}: curated section {override['section']!r} "
+                                 f"is not retrieved ({', '.join(by_section)})")
+            chunk = by_section[override["section"]]
+        elif mapping["source_type"] == "RAG":
             doc_id, anchor = mapping["source_ref"].split("#", 1)
             chunk = by_anchor[(doc_id, anchor)]
         else:  # tool-backed claim: quote the error signature that the tool output matches
@@ -576,10 +682,17 @@ def _diagnosis(case: dict[str, Any], aug: AugmentedInput, chunks: list[Chunk],
         tool = _tool_for_claim(mapping, executed)
         args, output = executed[tool]
         key_terms = signature_terms(executed) if mapping["source_type"] == "MCP" else ()
+        if override:
+            snippet = override["snippet"]
+            if not snippet_in_text(snippet, chunk.text):
+                raise ValueError(f"{case['id']} claim {index}: curated snippet is not verbatim in "
+                                 f"{chunk.doc_id}#{chunk.section_anchor}: {snippet!r}")
+        else:
+            snippet = pick_snippet(chunk.text, claim_text, key_terms)
         claims.append({
             "claim": f"{claim_text} [RAG: {chunk.doc_id}#{chunk.section_anchor}] [MCP: {tool}]",
             "rag_citations": [{"rag_doc_id": chunk.doc_id, "section_anchor": chunk.section_anchor,
-                               "quoted_snippet": pick_snippet(chunk.text, claim_text, key_terms)}],
+                               "quoted_snippet": snippet}],
             "tool_citations": [{"tool_name": tool, "tool_args": args,
                                 "output_summary": summarize_tool_output(tool, output)}],
         })
@@ -587,10 +700,10 @@ def _diagnosis(case: dict[str, Any], aug: AugmentedInput, chunks: list[Chunk],
                         if t in executed))
     docs = ", ".join(sorted({c.doc_id for c in chunks}))
     note = rng.choice((
-        "Verified by tool output: {tool} ({summary}). The mechanism comes from {docs} and is consistent with a "
-        "historical pattern; there are no live metrics, so confirm it with the validated commands.",
-        "Tool output confirms {summary} ({tool}). The root-cause mechanism is only consistent with {docs}; "
-        "run the validated read-only commands to confirm it before acting.",
+        "Verified by tool output: {tool} returned {summary}. The mechanism comes from {docs} and is consistent "
+        "with a historical pattern; there are no live metrics, so confirm it with the recommended read-only commands.",
+        "{tool} confirms the facts ({summary}). The root-cause mechanism is only consistent with {docs}; "
+        "run the read-only commands to confirm it before acting.",
     )).format(tool=primary, summary=summarize_tool_output(primary, executed[primary][1]), docs=docs)
     return {"status": DIAGNOSED, "proposed_root_cause": claims, "confidence_note": note,
             "remediation_steps": commands}
@@ -599,13 +712,14 @@ def _diagnosis(case: dict[str, Any], aug: AugmentedInput, chunks: list[Chunk],
 def _abstention(executed: dict[str, tuple[dict[str, Any], Any]], service: str) -> dict[str, Any]:
     parsed = executed.get("parse_stack_trace", ({}, {}))[1] or {}
     lookup_args, lookup_out = executed.get("lookup_error_code", ({}, {}))
-    exception = (parsed.get("exception_class") or "this").split(".")[-1]
+    exception = (parsed.get("exception_class") or "").split(".")[-1]
     status = (lookup_out or {}).get("status", "no result")
     return {
         "status": INSUFFICIENT_EVIDENCE,
         "proposed_root_cause": [],
         "confidence_note": (
-            f"search_runbooks found nothing for this {exception} error and lookup_error_code returned {status} "
+            f"search_runbooks found nothing for this {exception + ' ' if exception else ''}error and "
+            f"lookup_error_code returned {status} "
             f"for {lookup_args.get('code')} in {lookup_args.get('service')}, so no claim can carry both a [RAG] "
             "and an [MCP] citation. Not diagnosing."
         ),
@@ -619,6 +733,13 @@ def _abstention(executed: dict[str, tuple[dict[str, Any], Any]], service: str) -
 def _flawed_draft(kind: str, final: dict[str, Any], domain: str, query: str,
                   retrieved_docs: set[str], executed: dict[str, tuple[dict[str, Any], Any]]) -> dict[str, Any]:
     draft = copy.deepcopy(final)
+    if kind == "schema_extra_field":
+        for claim in draft["proposed_root_cause"]:
+            claim["tool_citations"][0]["matched_rule"] = "error registry match"
+        return draft
+    if kind == "schema_misplaced_field":
+        draft["proposed_root_cause"][0]["confidence_note"] = draft.pop("confidence_note")
+        return draft
     if kind == "schema_error":
         if draft["proposed_root_cause"]:
             for claim in draft["proposed_root_cause"]:
@@ -664,10 +785,13 @@ def _flawed_draft(kind: str, final: dict[str, Any], domain: str, query: str,
 
 
 async def plan_trace(case: dict[str, Any], domain: str, variant: int, backend: InMemoryMCPBackend,
-                     *, seed: int = DEFAULT_SEED, recovery: str | None = None) -> TracePlan:
+                     *, seed: int = DEFAULT_SEED, recovery: str | None = None,
+                     curation: "Curation | None" = None) -> TracePlan:
     rng = random.Random(f"{seed}:{case['id']}:{variant}")
+    curation = curation or Curation(domain)
+    curated = curation.cases.get(case["id"], {})
     kinds = list(SURFACE_AUGMENTATIONS) if variant else []
-    aug = augment_input(case["user_input"], rng, kinds, phrasing=variant)
+    aug = augment_input(case["user_input"], rng, kinds, phrasing=variant, phrasings=curation.phrasing_pool())
 
     calls, expected_commands = _expected_calls(case, aug)
     outputs = []
@@ -678,7 +802,9 @@ async def plan_trace(case: dict[str, Any], domain: str, variant: int, backend: I
         outputs.append(result.output)
     executed = {c["tool"]: (c["arguments"], o) for c, o in zip(calls, outputs)}
 
-    query = _search_query(case, calls, outputs, rng)
+    query = _search_query(aug.log_text, calls, outputs, rng)
+    if curated.get("queries"):
+        query = aug.apply(curated["queries"][variant % len(curated["queries"])])
     chunks = _retrieved_chunks(case)
     first = [_action(SEARCH_TOOL, {"query": query})] + [_action(c["tool"], c["arguments"]) for c in calls]
     if calls and calls[0]["tool"] == "parse_stack_trace":  # log first, like the workflow says
@@ -702,7 +828,7 @@ async def plan_trace(case: dict[str, Any], domain: str, variant: int, backend: I
         commands = _remediation_commands(case, aug, validated, chunks)
         if not commands:
             raise RuntimeError(f"{case['id']}: no allowlisted remediation command")
-        final = _diagnosis(case, aug, chunks, executed, commands, rng)
+        final = _diagnosis(case, aug, chunks, executed, commands, rng, curated)
         final_thought = rng.choice(_THOUGHTS_FINAL)
     else:
         service = next((c["arguments"].get("service") for c in calls if c["tool"] == "lookup_error_code"), "the service")
@@ -776,26 +902,37 @@ def val_cases(domain: str, cases: Sequence[dict[str, Any]], n: int, seed: int = 
 
 
 def recovery_for(case: dict[str, Any], case_index: int, variant: int, variants: int) -> str | None:
-    """The last two variants of every case get a guardrail self-correction turn."""
+    """The last two variants of every case get a guardrail self-correction turn.
+
+    ``case_index`` counts in-scope and out-of-scope cases of the domain separately.
+    """
     slot = variant - (variants - 2)
     if slot < 0:
         return None
-    kinds = RECOVERY_KINDS_IN_SCOPE if case["in_scope"] else RECOVERY_KINDS_OUT_OF_SCOPE
+    kinds = RECOVERY_SEQUENCE_IN_SCOPE if case["in_scope"] else RECOVERY_KINDS_OUT_OF_SCOPE
     return kinds[(2 * case_index + slot) % len(kinds)]
 
 
 async def generate_domain(domain: str, case_ids: Sequence[str], golden_dataset: Sequence[dict[str, Any]], *,
                           variants: int = DEFAULT_VARIANTS, seed: int = DEFAULT_SEED,
                           prompt_strategy: str = ZERO_SHOT, observation_role: str = "tool",
-                          val_cases_per_domain: int = DEFAULT_VAL_CASES_PER_DOMAIN) -> list[dict[str, Any]]:
+                          val_cases_per_domain: int = DEFAULT_VAL_CASES_PER_DOMAIN,
+                          curation_dir: Path | str | None = CURATION_DIR) -> list[dict[str, Any]]:
     cases = [c for c in adaptation_cases(golden_dataset) if c["id"] in set(case_ids)]
     val = val_cases(domain, cases, val_cases_per_domain, seed)
+    curation = load_curation(domain, curation_dir) if curation_dir is not None else Curation(domain)
+    unknown = set(curation.cases) - {c["id"] for c in cases}
+    if unknown:
+        raise ValueError(f"curation for {domain} names cases that are not its adaptation cases: {sorted(unknown)}")
     records = []
     async with InMemoryMCPBackend() as backend:
-        for index, case in enumerate(cases):
+        seen = Counter()
+        for case in cases:
+            index = seen[case["in_scope"]]
+            seen[case["in_scope"]] += 1
             for variant in range(variants):
                 plan = await plan_trace(case, domain, variant, backend, seed=seed,
-                                        recovery=recovery_for(case, index, variant, variants))
+                                        recovery=recovery_for(case, index, variant, variants), curation=curation)
                 record = await run_plan(plan, backend, prompt_strategy=prompt_strategy,
                                         observation_role=observation_role)
                 messages = record.pop("messages")
@@ -935,6 +1072,88 @@ def merge_batches(batches_dir: Path | str = BATCHES_DIR, out_path: Path | str = 
     return write_jsonl(records, out_path)
 
 
+def batch_file_name(domain: str) -> str:
+    """``domain_b_cache`` -> ``traces_domain_b.jsonl`` (the names in the RC-24 ticket)."""
+    m = re.match(r"domain_([a-z])(?:_|$)", domain)
+    return f"traces_domain_{m.group(1)}.jsonl" if m else f"traces_{domain}.jsonl"
+
+
+def lint_records(records: Sequence[dict[str, Any]], curation: Curation | None = None) -> list[str]:
+    """Quality findings a reviewer would flag: noisy queries, weak snippets, repetitive phrasing.
+
+    Snippets chosen by hand in the domain's curation file are not second-guessed: the word-overlap
+    heuristic misses quotes such as a bare log line that is exactly the evidence for its claim.
+    """
+    if curation is None:
+        curation = load_curation(records[0]["domain"]) if records else Curation("")
+    findings: list[str] = []
+    thoughts: Counter[str] = Counter()
+    inputs: Counter[str] = Counter()
+    for record in records:
+        for msg in record["messages"]:
+            if msg["role"] != "assistant":
+                continue
+            body = json.loads(msg["content"])
+            if "actions" in body:
+                thoughts[body["thought"]] += 1
+                for action in body["actions"]:
+                    if action["tool"] == SEARCH_TOOL:
+                        noise = [t for t in action["arguments"]["query"].split() if is_noise_token(t)]
+                        if noise:
+                            findings.append(f"{record['id']}: noisy search query tokens {noise}")
+        if record["variant"] == 0 and record["in_scope"]:
+            curated = curation.cases.get(record["source_case"], {}).get("snippets", {})
+            for i, claim in enumerate(final_answer(record)["proposed_root_cause"]):
+                if str(i) in curated:
+                    continue
+                snippet = claim["rag_citations"][0]["quoted_snippet"]
+                text = re.sub(r"\[(RAG|MCP): [^\]]+\]", "", claim["claim"])
+                if len(snippet.split()) < 4:
+                    findings.append(f"{record['id']} claim {i}: snippet too short: {snippet!r}")
+                elif not _words(text) & _words(snippet):
+                    findings.append(f"{record['id']} claim {i}: snippet shares no word with the claim: {snippet!r}")
+        inputs[record["messages"][1]["content"]] += 1
+    total = sum(thoughts.values())
+    if total:
+        thought, n = thoughts.most_common(1)[0]
+        if n / total > 0.25:
+            findings.append(f"repetitive thought ({n}/{total} action turns): {thought!r}")
+    findings += [f"duplicate developer input ({n}x): {text[:60]!r}" for text, n in inputs.items() if n > 1]
+    return findings
+
+
+def audit_report(records: Sequence[dict[str, Any]]) -> str:
+    """A readable summary for the manual audit and the peer review of one batch."""
+    out: list[str] = []
+    for record in records:
+        if record["variant"] != 0:
+            continue
+        final = final_answer(record)
+        first = json.loads(record["messages"][2]["content"])
+        out.append(f"== {record['source_case']} ({'in scope' if record['in_scope'] else 'out of scope'}, "
+                   f"fold {record.get('fold')})")
+        user = record["messages"][1]["content"]
+        text = user.split("<<<\n", 1)[-1].rsplit("\n>>>", 1)[0]
+        out.append("   input : " + text[:160].replace("\n", " / "))
+        for action in first["actions"]:
+            out.append(f"   call  : {action['tool']}({json.dumps(action['arguments'], ensure_ascii=False)[:120]})")
+        for i, claim in enumerate(final["proposed_root_cause"]):
+            cite = claim["rag_citations"][0]
+            out.append(f"   claim {i}: {claim['claim']}")
+            out.append(f"     quote [{cite['section_anchor']}]: {cite['quoted_snippet']}")
+            out.append(f"     tool  : {claim['tool_citations'][0]['output_summary']}")
+        out.append(f"   note  : {final['confidence_note']}")
+        out.append(f"   steps : {final['remediation_steps']}")
+    variants = [r for r in records if r["variant"] != 0]
+    out.append("")
+    out.append(f"{len(records)} traces; {len(variants)} variants; phrasings used: "
+               f"{len({a for r in records for a in r['augmentations'] if a.startswith('phrasing')})}")
+    findings = lint_records(records)
+    out.append(f"lint: {len(findings)} finding(s)")
+    out += [f"  - {f}" for f in findings]
+    return "\n".join(out)
+
+
 def trace_stats(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """Counts and approximate sizes (about 4 characters per token) for the PR / RC-24 sizing."""
     chars = [sum(len(m["content"]) for m in r["messages"]) for r in records]
@@ -970,6 +1189,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--batches-dir", type=Path, default=BATCHES_DIR)
     parser.add_argument("--out", type=Path, default=TRACES_PATH)
     parser.add_argument("--merge-only", action="store_true", help="only merge the existing batch files")
+    parser.add_argument("--audit", metavar="DOMAIN",
+                        help="print a readable report and the quality lint of one committed batch, then exit")
+    parser.add_argument("--curation-dir", type=Path, default=CURATION_DIR)
     return parser
 
 
@@ -980,6 +1202,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     for noisy in ("src.agent", "fastmcp", "mcp"):
         logging.getLogger(noisy).setLevel(logging.ERROR)
     gd = load_golden_dataset(args.golden_dataset)
+    if args.audit:
+        path = args.batches_dir / batch_file_name(args.audit)
+        if not path.exists():
+            raise SystemExit(f"no batch {path}; generate it first")
+        print(audit_report(read_jsonl(path)))
+        return 0
     if args.variants < 3:
         raise SystemExit("--variants must be at least 3 (one clean trace and two self-correction traces)")
     if not args.merge_only:
@@ -991,12 +1219,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             records = asyncio.run(generate_domain(
                 domain, domains[domain], gd, variants=args.variants, seed=args.seed,
                 prompt_strategy=args.prompt_strategy, observation_role=args.observation_role,
-                val_cases_per_domain=args.val_cases_per_domain))
+                val_cases_per_domain=args.val_cases_per_domain, curation_dir=args.curation_dir))
             problems = leakage(records, gd) + [f"{r['id']}: {p}" for r in records for p in check_trace(r)]
             if problems:
                 raise SystemExit("invalid traces:\n" + "\n".join(problems[:20]))
-            n = write_jsonl(records, args.batches_dir / f"{domain}.jsonl")
-            print(f"{domain}: {n} traces -> {args.batches_dir / f'{domain}.jsonl'}")
+            path = args.batches_dir / batch_file_name(domain)
+            n = write_jsonl(records, path)
+            findings = lint_records(records)
+            print(f"{domain}: {n} traces -> {path} ({len(findings)} lint finding(s); see --audit {domain})")
     total = merge_batches(args.batches_dir, args.out, golden_dataset=gd)
     print(f"merged {total} traces -> {args.out}")
     print(json.dumps(trace_stats(read_jsonl(args.out)), indent=2))

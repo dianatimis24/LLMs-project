@@ -23,13 +23,20 @@ from src.finetune.prepare_traces import (
     REJECTION_MARKERS,
     TRACES_PATH,
     InMemoryMCPBackend,
+    CURATION_DIR,
+    Curation,
     adaptation_cases,
+    audit_report,
     augment_input,
+    batch_file_name,
     build_arg_parser,
     check_trace,
     final_answer,
     generate_domain,
+    is_noise_token,
     leakage,
+    lint_records,
+    load_curation,
     load_domains,
     load_golden_dataset,
     merge_batches,
@@ -48,7 +55,7 @@ GD = load_golden_dataset()
 HELD_OUT = [c for c in GD if c["split"] == "held_out"]
 DOMAINS = load_domains()
 TRACES = read_jsonl(TRACES_PATH)
-BATCHES = {path.stem: read_jsonl(path) for path in sorted(BATCHES_DIR.glob("*.jsonl"))}
+BATCHES = {domain: read_jsonl(BATCHES_DIR / batch_file_name(domain)) for domain in DOMAINS}
 
 
 def by_id(trace_id):
@@ -59,14 +66,15 @@ def by_id(trace_id):
 
 
 def test_one_batch_per_domain_with_40_to_50_traces():
-    assert set(BATCHES) == set(DOMAINS)
+    assert sorted(p.name for p in BATCHES_DIR.glob("*.jsonl")) == [
+        "traces_domain_a.jsonl", "traces_domain_b.jsonl", "traces_domain_c.jsonl", "traces_domain_d.jsonl"]
     for domain, records in BATCHES.items():
         assert 40 <= len(records) <= 50, domain
         assert {r["domain"] for r in records} == {domain}
 
 
 def test_merged_file_is_exactly_the_batches():
-    merged = [r for name in sorted(BATCHES) for r in BATCHES[name]]
+    merged = [r for name in sorted(BATCHES, key=batch_file_name) for r in BATCHES[name]]
     assert TRACES == merged
     assert len({r["id"] for r in TRACES}) == len(TRACES)
 
@@ -388,3 +396,144 @@ def test_cli_defaults():
     assert args.variants == 8 and args.prompt_strategy == ZERO_SHOT and args.observation_role == "tool"
     assert args.val_cases_per_domain == 1
     assert not args.merge_only and args.domain is None
+
+
+# -- RC-24: curation, audit and quality lint --------------------------------------------------
+
+
+def test_batch_files_have_the_ticket_names():
+    assert batch_file_name("domain_b_cache") == "traces_domain_b.jsonl"
+    assert batch_file_name("domain_d_api") == "traces_domain_d.jsonl"
+    assert batch_file_name("other") == "traces_other.jsonl"
+
+
+def test_noise_tokens_are_log_noise_but_not_error_codes():
+    for noise in ("ERROR", "WARN", "request_id=8f2c1e", "[worker-7]"[1:-1], "884213", "2026-11-14T19:02:11.873Z",
+                  "inventory-service-6d9f8c7b5-x2k4p", "pod/image-service-5f7b8d9c4-p8w2m"):
+        assert is_noise_token(noise), noise
+    for signal in ("53300", "406", "REDIS_TIMEOUT", "CommitFailedException", "OrderService", "0A00010B"):
+        assert not is_noise_token(signal), signal
+
+
+def test_curation_files_are_valid_and_name_only_the_domains_cases():
+    for path in sorted(CURATION_DIR.glob("*.json")):
+        curation = load_curation(path.stem)
+        assert path.stem in DOMAINS
+        assert set(curation.cases) <= set(DOMAINS[path.stem])
+        assert all(c in {c["id"] for c in adaptation_cases(GD)} for c in curation.cases)
+
+
+@pytest.mark.parametrize("domain", sorted(DOMAINS))
+def test_audited_domains_pass_the_quality_lint(domain):
+    """A domain whose owner marked it audited may not have noisy queries, off-topic quotes or repetition."""
+    if not load_curation(domain).audited:
+        pytest.skip(f"{domain} is not audited yet (RC-24)")
+    assert lint_records(BATCHES[domain]) == []
+
+
+def test_curated_queries_snippets_and_phrasings_are_applied(tmp_path):
+    gd = {c["id"]: c for c in GD}
+    case = gd["INC-018"]
+    snippet = "ShippingService had a dead letter queue (order-events.dlq), but it was only used for errors raised inside the message handler."
+    (tmp_path / "domain_b_cache.json").write_text(json.dumps({
+        "domain": "domain_b_cache", "audited": True,
+        "phrasings": ["Look at this:\n{input}"],
+        "cases": {"INC-018": {"queries": ["poison pill partition lag"],
+                              "snippets": {"0": {"section": "Root-Cause-Analysis", "snippet": snippet}}}},
+    }), encoding="utf-8")
+    records = asyncio.run(generate_domain("domain_b_cache", ["INC-018"], GD, variants=3, curation_dir=tmp_path))
+    first = json.loads(records[0]["messages"][2]["content"])["actions"]
+    assert {"tool": "search_runbooks", "arguments": {"query": "poison pill partition lag"}} in first
+    cite = final_answer(records[0])["proposed_root_cause"][0]["rag_citations"][0]
+    assert (cite["section_anchor"], cite["quoted_snippet"]) == ("Root-Cause-Analysis", snippet)
+    assert "Look at this:\n" in records[1]["messages"][1]["content"]
+    assert all(check_trace(r) == [] for r in records)
+    assert case["user_input"] in records[0]["messages"][1]["content"]
+
+
+def test_curation_cannot_break_grounding(tmp_path):
+    def generate(fix):
+        (tmp_path / "domain_b_cache.json").write_text(json.dumps({"cases": {"INC-018": fix}}), encoding="utf-8")
+        return asyncio.run(generate_domain("domain_b_cache", ["INC-018"], GD, variants=3, curation_dir=tmp_path))
+
+    with pytest.raises(ValueError, match="not verbatim"):
+        generate({"snippets": {"0": "ShippingService ignored the dead letter queue."}})
+    with pytest.raises(ValueError, match="not retrieved"):
+        generate({"snippets": {"0": {"section": "Service-Overview", "snippet": "x"}}})
+    with pytest.raises(ValueError, match="unknown keys"):
+        generate({"remediation": ["redis-cli FLUSHALL"]})
+    (tmp_path / "domain_b_cache.json").write_text(json.dumps({"cases": {"INC-001": {"queries": ["q"]}}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="not its adaptation cases"):
+        asyncio.run(generate_domain("domain_b_cache", ["INC-018"], GD, variants=3, curation_dir=tmp_path))
+    (tmp_path / "domain_b_cache.json").write_text(json.dumps({"phrasings": ["no placeholder"]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="exactly once"):
+        load_curation("domain_b_cache", tmp_path)
+
+
+def test_lint_flags_noisy_queries_weak_snippets_and_repetition():
+    record = copy.deepcopy(BATCHES["domain_c_infra"][0])
+    first = json.loads(record["messages"][2]["content"])
+    for action in first["actions"]:
+        if action["tool"] == "search_runbooks":
+            action["arguments"]["query"] += " ERROR request_id=8f2c1e"
+    record["messages"][2]["content"] = json.dumps(first)
+    final = final_answer(record)
+    final["proposed_root_cause"][0]["rag_citations"][0]["quoted_snippet"] = "zzz"
+    _set_final(record, final)
+    findings = lint_records([record, copy.deepcopy(record)])
+    assert any("noisy search query" in f for f in findings)
+    assert any("snippet too short" in f for f in findings)
+    assert any("repetitive thought" in f for f in findings)
+    assert any("duplicate developer input" in f for f in findings)
+
+
+def test_audit_report_shows_each_case_once_with_its_evidence():
+    report = audit_report(BATCHES["domain_b_cache"])
+    for case_id in DOMAINS["domain_b_cache"]:
+        if case_id in {c["id"] for c in adaptation_cases(GD)}:
+            assert report.count(f"== {case_id} ") == 1
+    assert "quote [" in report and "lint:" in report
+
+
+def test_default_curation_is_empty():
+    assert Curation("x").phrasing_pool() == PHRASINGS
+
+
+# -- RC-22 findings (results/exp3_prompts.md) -----------------------------------------------
+
+
+def test_self_correction_mix_follows_the_base_slm_failure_modes():
+    """search_runbooks cited as an MCP tool was RC-22's most frequent violation; schema errors came next."""
+    from collections import Counter
+
+    kinds = Counter(r["recovery"] for r in TRACES if r["recovery"] and r["in_scope"])
+    assert kinds.most_common(1)[0][0] == "search_as_mcp_tool"
+    assert {"schema_error", "schema_extra_field", "schema_misplaced_field"} <= set(kinds)
+    for record in TRACES:  # the corrected answer never repeats the flaw
+        if record["recovery"] == "search_as_mcp_tool":
+            for claim in final_answer(record)["proposed_root_cause"]:
+                assert all(c["tool_name"] != "search_runbooks" for c in claim["tool_citations"])
+
+
+def test_assistant_replies_fit_the_slm_output_cap():
+    """RC-22 caps SLM replies (DEFAULT_SLM_MAX_TOKENS); a longer training target would be cut at inference."""
+    from src.slm_client import DEFAULT_SLM_MAX_TOKENS
+
+    longest = max(len(m["content"]) for r in TRACES for m in r["messages"] if m["role"] == "assistant")
+    assert longest / 3 < DEFAULT_SLM_MAX_TOKENS  # <= 3 characters per token for JSON is conservative
+
+
+def test_lint_trusts_snippets_chosen_by_hand():
+    record = copy.deepcopy(BATCHES["domain_c_infra"][0])
+    final = final_answer(record)
+    final["proposed_root_cause"][0]["rag_citations"][0]["quoted_snippet"] = "zzz"
+    _set_final(record, final)
+    assert any("snippet too short" in f for f in lint_records([record], Curation("domain_c_infra")))
+    curated = Curation("domain_c_infra", cases={record["source_case"]: {"snippets": {"0": "zzz"}}})
+    assert not any("snippet" in f for f in lint_records([record], curated))
+
+
+def test_abstention_notes_read_cleanly():
+    for record in TRACES:
+        note = final_answer(record)["confidence_note"]
+        assert "this this" not in note and "  " not in note, record["id"]
