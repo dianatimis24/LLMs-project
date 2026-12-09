@@ -266,6 +266,54 @@ def strip_non_content(content: str) -> str:
     return _HTML_COMMENT_RE.sub("", content).lstrip()
 
 
+REQUIRED_SECTIONS: tuple[str, ...] = (
+    "Service Overview",
+    "Common Error Signatures",
+    "Root Cause Analysis",
+    "Playbook Remediation",
+)
+_FRONT_MATTER_DOC_ID_RE = re.compile(r"^doc_id:[ \t]*[\"']?([^\"'\s]+)", re.MULTILINE)
+
+
+def validate_runbook(file_path: Path | str) -> list[str]:
+    """
+    Check a runbook before it is chunked, embedded and indexed. Returns the
+    problems found ([] when the document is valid).
+
+    1. The file is UTF-8 text.
+    2. YAML front matter is present and its ``doc_id`` equals the file name;
+       citations ``doc_id#Section-Anchor`` and the manifest are keyed on it.
+    3. The four sections of ``data/runbooks/_TEMPLATE.md`` are present as
+       ``##`` headers; section anchors are what the agent cites.
+    4. Some content is left once the front matter and comments are stripped.
+    """
+    path = Path(file_path)
+    try:
+        raw = path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return [f"not UTF-8 text ({exc.reason} at byte {exc.start})"]
+
+    problems: list[str] = []
+    front_matter = _FRONT_MATTER_RE.match(raw)
+    if front_matter is None:
+        problems.append("missing YAML front matter (--- doc_id: ... ---)")
+    else:
+        doc_id = _FRONT_MATTER_DOC_ID_RE.search(front_matter.group(0))
+        if doc_id is None:
+            problems.append("front matter has no doc_id")
+        elif doc_id.group(1) != path.stem:
+            problems.append(f"front matter doc_id {doc_id.group(1)!r} does not match the file name {path.stem!r}")
+
+    content = strip_non_content(raw)
+    if not content.strip():
+        problems.append("no content after removing front matter and comments")
+    headers = {m.group(1).strip() for m in re.finditer(r"^##[ \t]+(.+?)[ \t]*$", content, re.MULTILINE)}
+    missing = [s for s in REQUIRED_SECTIONS if s not in headers]
+    if missing:
+        problems.append("missing required section(s): " + ", ".join(f"## {s}" for s in missing))
+    return problems
+
+
 def chunk_file(
     file_path: Path | str,
     chunk_mode: ChunkMode = "header",
@@ -394,8 +442,9 @@ def upsert_chunks(collection, chunks: list[DocumentChunk]) -> int:
 class IngestResult:
     """Outcome for a single runbook file, used by the CLI layer for logging."""
     doc_id: str
-    status: Literal["new", "updated", "skipped"]
+    status: Literal["new", "updated", "skipped", "invalid"]
     chunk_counts: dict[ChunkMode, int] = field(default_factory=dict)
+    problems: list[str] = field(default_factory=list)
 
 
 def ingest_runbooks_to_chroma(
@@ -407,7 +456,10 @@ def ingest_runbooks_to_chroma(
     """
     Full incremental ingestion pipeline.
 
-    For each new/modified .md file under runbooks_dir: chunk it under every
+    For each new/modified .md file under runbooks_dir: validate it
+    (``validate_runbook``; an invalid file is reported as "invalid" and neither
+    indexed nor recorded in the manifest, so its old chunks stay searchable and
+    it is retried once fixed), chunk it under every
     requested mode, embed the chunks with bge-small-en-v1.5, delete any stale
     chunks for that doc_id from the corresponding ChromaDB collection, upsert
     the fresh ones, and record the new SHA-256 hash in the SQLite manifest
@@ -443,6 +495,11 @@ def ingest_runbooks_to_chroma(
 
         if not manifest.needs_ingestion(md_file):
             results.append(IngestResult(doc_id=doc_id, status="skipped"))
+            continue
+
+        problems = validate_runbook(md_file)
+        if problems:
+            results.append(IngestResult(doc_id=doc_id, status="invalid", problems=problems))
             continue
 
         is_new = manifest.get_stored_hash(doc_id) is None
@@ -552,6 +609,7 @@ def run_cli(argv: list[str] | None = None) -> int:
     new_docs = [r for r in results if r.status == "new"]
     updated_docs = [r for r in results if r.status == "updated"]
     skipped_docs = [r for r in results if r.status == "skipped"]
+    invalid_docs = [r for r in results if r.status == "invalid"]
     total_chunks = sum(sum(r.chunk_counts.values()) for r in results)
 
     for r in new_docs:
@@ -560,12 +618,14 @@ def run_cli(argv: list[str] | None = None) -> int:
         logger.info("UPDATED: %s (%s)", r.doc_id, _format_chunk_counts(r.chunk_counts))
     for r in skipped_docs:
         logger.info("SKIPPED: %s", r.doc_id)
+    for r in invalid_docs:
+        logger.error("INVALID: %s (not indexed): %s", r.doc_id, "; ".join(r.problems))
 
     logger.info(
-        "Done. new=%d updated=%d skipped=%d total_chunks_indexed=%d",
-        len(new_docs), len(updated_docs), len(skipped_docs), total_chunks,
+        "Done. new=%d updated=%d skipped=%d total_chunks_indexed=%d invalid=%d",
+        len(new_docs), len(updated_docs), len(skipped_docs), total_chunks, len(invalid_docs),
     )
-    return 0
+    return 1 if invalid_docs else 0
 
 
 def _format_chunk_counts(chunk_counts: dict[ChunkMode, int]) -> str:
