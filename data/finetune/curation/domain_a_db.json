@@ -1,0 +1,61 @@
+{
+  "domain": "domain_a_db",
+  "audited": true,
+  "notes": "Domain A (PostgreSQL / databases) manual audit, RC-24. Every v00 trace read end to end with --audit domain_a_db. Queries rewritten where the heuristic kept fragments or lost a negation; the INC-007 dependency claim now quotes the sentence that shows OrderService reading from the replica. Error-signature log lines confirmed by hand as the right evidence for the registry claims (INC-002, INC-003, INC-005) although they share few words with the claim text. Kept as generated after review: tool arguments (exactly expected_tool_calls), remediation commands (runbook, allowlisted), the INC-009 abstention.",
+  "phrasings": [
+    "Database problem in production, can you find the root cause?\n\n{input}",
+    "{input}\n\nWhat is causing this on the Postgres side, and what is the safe next step?",
+    "Our DB on-call channel is lighting up with this:\n{input}",
+    "Can you diagnose this? Users are complaining.\n\n{input}",
+    "{input}\n\nIs there a runbook for this?",
+    "Need a root cause before I touch the database:\n{input}",
+    "Got this from the database alerts:\n\n{input}"
+  ],
+  "cases": {
+    "INC-002": {
+      "note": "Claim 0 (53300, connection capacity): the FATAL line is the signature of slot exhaustion; confirmed by hand.",
+      "snippets": {
+        "0": "FATAL:  remaining connection slots are reserved for non-replication superuser connections"
+      }
+    },
+    "INC-003": {
+      "note": "Claim 0 (40P01 is a concurrency error): the DeadlockDetected line is the exact signature; confirmed by hand.",
+      "snippets": {
+        "0": "psycopg2.errors.DeadlockDetected: deadlock detected"
+      }
+    },
+    "INC-005": {
+      "note": "Claim 0 (57014 after statement_timeout_ms): the QueryCanceled line states the statement timeout; confirmed by hand.",
+      "snippets": {
+        "0": "psycopg2.errors.QueryCanceled: canceling statement due to statement timeout"
+      }
+    },
+    "INC-006": {
+      "note": "Query kept a sentence fragment (\"returning HTTP\"); now the symptom and its trigger.",
+      "queries": [
+        "CatalogService 57014 statement timeout after bulk product import, search pages HTTP 504",
+        "category pages time out after 30 seconds following a bulk import CatalogService"
+      ]
+    },
+    "INC-007": {
+      "note": "Query was thin; claim 0 (OrderService depends on the replica) quoted the lag figure, now the read-router sentence.",
+      "queries": [
+        "OrderService read router replica lag stale reads 404",
+        "OrdersDBReplica replication lag, new orders not found on read"
+      ],
+      "snippets": {
+        "0": {
+          "section": "Root-Cause-Analysis",
+          "snippet": "OrderService's read router logged a warning when lag exceeded 5 seconds but still sent reads to the replica."
+        }
+      }
+    },
+    "INC-009": {
+      "note": "Out of scope (Cassandra). The heuristic query dropped the negation (\"Could reach contact point\"); the abstention itself is correct and unchanged.",
+      "queries": [
+        "BillingArchiveService Cassandra AllNodesFailedException CorruptSSTableException",
+        "Cassandra contact points unreachable, corrupt SSTable, BillingArchiveService"
+      ]
+    }
+  }
+}
