@@ -76,18 +76,53 @@ Because the ingestion and retrieval architecture is completely decoupled from th
 
 ### Support for New Data Ingestion
 
-To support continuous expansion without manual database rebuilds, we implement an automated ingestion module:
+New or edited runbooks and post-mortems are added as Markdown files in `data/runbooks/` and indexed with one command, without rebuilding the database:
 
-- **Document Hashing:** Each uploaded Markdown or JSON log file is hashed (SHA-256) and tracked in a lightweight SQLite metadata table.
-- **Incremental Upsert:** When new files are added to the knowledge base, the pipeline detects only new or modified files, chunks them, computes embeddings, and performs an incremental upsert into the vector store.
+```bash
+python -m src.ingest --dir data/runbooks --mode both
+```
+
+The diagram shows what `src/ingest.py` does with each file (rendered version: [`docs/diagrams/ingestion_pipeline.png`](diagrams/ingestion_pipeline.png), source: `docs/diagrams/ingestion_pipeline.mmd`).
+
+```mermaid
+flowchart TD
+    SRC["New or edited Markdown file in data/runbooks/<br/>(runbooks and post-mortems; _TEMPLATE.md is ignored)"]
+    SRC --> HASH["<b>1. Change detection</b><br/>SHA-256 of the file, compared with<br/>ingestion_manifest.db (SQLite: doc_id, sha256, chunk_count)"]
+    HASH -- "same hash" --> SKIP["SKIPPED<br/>no embedding, no ChromaDB call"]
+    HASH -- "new file or hash changed" --> VAL{{"<b>2. Validation</b> (validate_runbook)<br/>UTF-8 text · front matter doc_id = file name<br/>4 required ## sections · content left after stripping"}}
+    VAL -- "problems" --> INV["INVALID: reasons logged, CLI exits 1<br/>not indexed, manifest unchanged<br/>(old chunks stay searchable; retried once fixed)"]
+    VAL -- "valid" --> PRE["<b>3. Preprocessing</b> (strip_non_content)<br/>remove YAML front matter and HTML comments"]
+    PRE --> HDR["<b>4a. Header-aware chunking</b><br/>split on # and ##, anchors Title-Case-Hyphen<br/>long sections: 512-token fallback, 64 overlap"]
+    PRE --> NAI["<b>4b. Naive chunking</b> (Exp 1 baseline)<br/>500 characters, 50 overlap"]
+    HDR --> EMB["<b>5. Embedding</b><br/>BAAI/bge-small-en-v1.5, normalized vectors"]
+    NAI --> EMB
+    EMB --> IDX["<b>6. Indexing</b><br/>delete the stale chunks of this doc_id<br/>upsert into ChromaDB (cosine): runbooks_header / runbooks_naive"]
+    IDX --> REC["Record the new hash and chunk count in the manifest<br/>status NEW or UPDATED"]
+    REC -.-> RET["At query time (src/retriever.py): dense search in ChromaDB<br/>+ BM25 index rebuilt in memory on start and when the collection size changes"]
+    CI["CI (pytest): every committed runbook passes validate_runbook;<br/>error registry, topology and command allowlist cover<br/>the services and error codes in the runbooks' front matter"] -.- VAL
+
+    classDef stop fill:#f6f6f6,stroke:#999,color:#333
+    classDef bad fill:#fdecea,stroke:#c0392b,color:#333
+    classDef note fill:#eef6ff,stroke:#5b8def,color:#333
+    class SKIP stop
+    class INV bad
+    class CI,RET note
+```
+
+1. **Change detection.** The SHA-256 hash of each file is compared with the hash stored in the SQLite manifest `ingestion_manifest.db` (`IngestionManifest`). An unchanged file is reported as `SKIPPED` and never reaches the embedding model or ChromaDB, so a repeated run only hashes files. Files whose name starts with `_` (`_TEMPLATE.md`) are ignored.
+2. **Validation.** A new or changed file must pass `validate_runbook` before anything is indexed: it is UTF-8 text, its YAML front matter has a `doc_id` equal to the file name (citations `doc_id#Section-Anchor` and the manifest are keyed on it), it has the four `##` sections of the runbook template (Service Overview, Common Error Signatures, Root Cause Analysis, Playbook Remediation), and some content is left after preprocessing. A file that fails is reported as `INVALID` with the reasons and the CLI exits with code 1. It is not indexed and the manifest is not updated, so the previous version stays searchable and the file is processed again once it is fixed. In CI, `pytest` additionally checks that every committed runbook passes this validation and that the error registry, the service topology and the command allowlist cover the services and error codes listed in each runbook's front matter (`tests/test_config.py`).
+3. **Preprocessing.** `strip_non_content` removes the YAML front matter and HTML comments: they are metadata for authors and tools, and if they were indexed they would form a noise chunk in every document.
+4. **Chunking.** Each file is chunked with both strategies compared in Experiment 1: header-aware chunking splits on `#` and `##` headers, gives every chunk the Title-Case-Hyphen anchor of its section (`Root-Cause-Analysis`, the anchor the agent cites) and splits long sections further at 512 tokens with a 64-token overlap; the naive baseline uses 500-character chunks with a 50-character overlap.
+5. **Embedding.** Chunks are embedded with `BAAI/bge-small-en-v1.5` (normalized vectors; the BGE query prefix is only added to queries at search time).
+6. **Indexing.** All chunks of the document are first deleted from the collection, so an updated file never leaves stale chunks behind, and the new ones are upserted into the persistent ChromaDB collections `runbooks_header` and `runbooks_naive` (cosine distance). Finally the new hash and chunk count are written to the manifest and the file is reported as `NEW` or `UPDATED`.
+
+At query time, `src/retriever.py` searches ChromaDB and builds the BM25 index for hybrid search in memory from the same collection; it rebuilds the index when it starts and whenever the number of chunks in the collection changes.
 
 ## 3. Golden Dataset (GD) Construction
 
-To evaluate RAG retrieval, tool-calling accuracy, evidence grounding, and SLM fine-tuning objectively, we will start with a high-precision Golden Dataset of at least 32 curated test cases (target: 40), directly mapped to the initial failure scenarios. This dataset is designed to grow proportionally alongside the knowledge base as new failure scenarios are ingested over time.
+To evaluate RAG retrieval, tool-calling accuracy, evidence grounding, and SLM fine-tuning objectively, we built a high-precision Golden Dataset (`data/golden_dataset.json`) of **40 curated cases**: 10 per domain (A: PostgreSQL / databases, B: Redis / Kafka, C: Docker / Kubernetes / infrastructure, D: gRPC / auth / API gateway), 32 in scope and 8 **out-of-scope (negative) cases**, i.e. errors not covered by any runbook or tool registry, which test that the agent abstains instead of inventing a cause. Inputs mix raw logs and stack traces with natural-language symptom descriptions. The dataset grows with the knowledge base: a new runbook comes with new cases.
 
-The dataset includes 4–6 **out-of-scope (negative) cases** — errors not covered by any runbook or tool registry — to test that the agent abstains instead of inventing a cause.
-
-For our experiments, the dataset is split into 60% reference/adaptation examples (used to guide synthetic fine-tuning dataset generation) and 40% held-out evaluation cases (strictly reserved for testing). Negative cases are distributed across both splits.
+The dataset is split 60/40 into **24 adaptation cases** (used to guide synthetic fine-tuning data and to calibrate retrieval thresholds) and **16 held-out cases** (strictly reserved for testing). The split is stratified by domain: every domain has 5 in-scope + 1 out-of-scope adaptation cases and 3 in-scope + 1 out-of-scope held-out cases.
 
 ### Schema Design
 
@@ -109,6 +144,40 @@ We will use a Collaborative Human-in-the-Loop workflow:
 1. **Seed Creation:** Each of the 4 team members manually writes 4 realistic backend failure scenarios and 8–10 corresponding Golden Dataset test entries (covering clean logs, noisy stack traces, and at least one out-of-scope case).
 2. **Peer Review:** Every entry is cross-checked via Pull Request by another teammate to verify that the `expected_tool_calls`, `expected_evidence_mapping`, and `ground_truth_remediation` are 100% accurate, and that every claim in `ground_truth_diagnosis` is traceable to a cited source.
 3. **Proportional Scaling:** Whenever a new runbook is ingested into the system, a corresponding batch of test cases is appended to `golden_dataset.json` to maintain evaluation coverage.
+
+### Verification of Expected Answers
+
+Every expected answer is checked against the knowledge base and the tools, not only by peer review. `tests/test_golden_dataset.py` verifies for all 40 cases that each cited `doc_id#Section-Anchor` is a chunk anchor that `src/ingest.py` actually produces, that each expected tool call matches the error registry, the topology and the command allowlist, that each MCP evidence value (limits, timeouts, owners) equals the value in `data/config/`, that every remediation command is allowlisted, and that out-of-scope cases are absent from the registries. The five representative cases below are additionally re-run through the real MCP tool functions in the same test file.
+
+### Representative Cases
+
+One case per domain plus one out-of-scope hard negative (all from the held-out split):
+
+| Case | Domain / input | Verified expected outcome | Reference evidence (RAG) | Reference evidence (MCP) | Validated remediation |
+|---|---|---|---|---|---|
+| INC-001 | A, raw log: `psycopg2.OperationalError ... remaining connection slots are reserved ... SQLSTATE 53300` in `OrderService.db.connect()` | Diagnosis: OrderService exhausted the 97 usable connection slots of OrdersDB (100 minus 3 reserved); order-worker jobs leak sessions left `idle in transaction`. | `RUNBOOK-PG-01#Root-Cause-Analysis`: async order-worker jobs that exit on an exception without closing their session leak connections. | `lookup_error_code(53300, OrderService)` → found, Database Capacity, SEV-2, Checkout-DB-Team, `max_connections_limit=100`, `superuser_reserved_connections=3`. | `SELECT application_name, state, count(*) FROM pg_stat_activity GROUP BY application_name, state ...;` (allowed) |
+| INC-014 | B, raw log: repeated `REDIS_TIMEOUT` at 12:00 and 12:05, then `QueryCanceled` (57014) | Diagnosis: cache stampede; popular pages share a fixed 300 s TTL, expire together and rebuild from CatalogDB at once. 57014 is a consequence, not the cause. | `RUNBOOK-CACHE-02#Root-Cause-Analysis`: popular keys expiring together send thousands of requests to the database at once. | `lookup_error_code(REDIS_TIMEOUT, CatalogService)` → `cache_ttl_seconds=300`, `socket_timeout_ms=200`; `check_service_dependencies(CatalogService)` → CatalogDB sync, 30000 ms. | `redis-cli INFO stats` (allowed) |
+| INC-028 | C, kubectl events: liveness probe `connection refused`, exit 143, back-off | Diagnosis: the liveness probe kills InventoryService at about 25 s, before its 45 s catalog load finishes; exit 143 is the kubelet's SIGTERM. Fix: a startupProbe. | `RUNBOOK-INFRA-02#Root-Cause-Analysis`: the HTTP server only listens after the catalog loads, so the probe gets connection refused. | `lookup_error_code(CrashLoopBackOff, InventoryService)` → `liveness_initial_delay_seconds=10`, `liveness_period_seconds=5`, `liveness_failure_threshold=3`. | `kubectl logs inventory-service-... -n inventory --previous --tail=30` (allowed) |
+| INC-032 | D, symptom: payments fail after almost exactly 2 s, fraud-service request rate up while payments are flat | Diagnosis: retry storm; a 2000 ms deadline and up to 3 immediate retries turn each payment into up to 4 calls to FraudDetectionService. | `RUNBOOK-API-01#Root-Cause-Analysis`: immediate retries with a fresh deadline multiply calls; the signal is a rising request rate with flat traffic. | `check_service_dependencies(PaymentGateway)` → FraudDetectionService, sync, 2000 ms timeout. | `kubectl scale deployment fraud-detection-service -n risk --replicas=10` (allowed) |
+| INC-020 | B (hard negative), raw log: Memcached `SERVER_ERROR out of memory` in SessionService | `INSUFFICIENT_EVIDENCE`: no runbook covers Memcached; the Redis OOM runbook looks similar but does not apply. | none (no document must be retrieved) | `lookup_error_code(SERVER_ERROR, SessionService)` → `unknown_code`. | none: escalate to the team that owns SessionService |
+
+### Keeping Related Cases Together When Splitting
+
+We treat three kinds of relation, from strongest to weakest:
+
+1. **A case and everything derived from it.** All synthetic fine-tuning traces of a case (8 augmented variants per case, RC-23/RC-24) are generated only from `adaptation` cases and carry their parent case id, so a case and its variants are always on the same side of the split, and all variants of a case share one train/validation fold (one in-scope case per domain forms the validation fold). Tests check that no held-out case id or held-out input appears anywhere in the traces (`tests/test_finetune_prep.py`, `tests/test_golden_dataset.py`).
+2. **Cases of the same failure scenario.** A scenario group is a set of cases with the same runbook **and** the same root-cause mechanism (`data/golden_dataset_groups.json`: 21 in-scope groups and 8 single-case out-of-scope groups). 14 of the 21 in-scope groups lie entirely in one split. In the other 7, the held-out case is the same failure as an adaptation case but given in a different form (for example INC-002, a symptom description in `adaptation`, and INC-001, the raw log of the same connection exhaustion, in `held_out`). This is deliberate: these pairs test whether a model that has seen a failure described one way recognizes it from a different input. Because such pairs can make a fine-tuned model look better than it would on a truly new failure, the held-out set is divided into three subsets and fine-tuned results are reported for each of them separately (RC-27):
+
+   | Held-out subset | Cases | Meaning |
+   |---|---|---|
+   | `seen_scenario` | INC-001, 004, 008, 012, 016, 028, 029, 030 | the same failure scenario has an adaptation case in another input form |
+   | `new_sub_cause` | INC-014, 032, 036, 038 | the runbook is covered in adaptation, but by a different mechanism (for example a cache stampede vs. a slow Redis command) |
+   | `out_of_scope` | INC-010, 020, 027, 040 | no runbook or registry entry; `INSUFFICIENT_EVIDENCE` expected |
+
+   A gap between `seen_scenario` and `new_sub_cause` measures how much of the fine-tuned model's score comes from having seen the scenario. The subsets are derived from the groups and checked by `tests/test_golden_dataset.py`, so they cannot drift.
+3. **Cases that share only the knowledge base.** All cases retrieve from the same runbooks by design: retrieval is evaluated on finding the right document, which is part of the knowledge base in both splits.
+
+We kept this split instead of re-splitting by scenario group: experiments 1-3 (retrieval, evidence grounding, prompting) were already run on it, and moving cases would have made their results incomparable with the fine-tuning results. The per-subset reporting makes the effect of the cross-split pairs visible instead.
 
 ## 4. RAG Pipeline Design & Rationale
 
