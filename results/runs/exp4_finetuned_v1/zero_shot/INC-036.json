@@ -1,0 +1,194 @@
+{
+  "case_id": "INC-036",
+  "output": {
+    "status": "DIAGNOSED",
+    "proposed_root_cause": [
+      {
+        "claim": "Gateway caches the JWKS for 24 hours and does not refresh it on an unknown kid, so old tokens are rejected even after the key rotation. [RAG: RUNBOOK-API-02#Root-Cause-Analysis] [MCP: check_service_dependencies]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-API-02",
+            "section_anchor": "Root-Cause-Analysis",
+            "quoted_snippet": "APIGateway still had the old JWKS cached for up to 24 hours and does not refresh it when it sees an unknown kid."
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "check_service_dependencies",
+            "tool_args": {
+              "service_name": "AuthService"
+            },
+            "output_summary": "depends on UserDB (sync, timeout 1000 ms), depended on by APIGateway (sync, timeout 3000 ms)"
+          }
+        ]
+      },
+      {
+        "claim": "The new kid is published by AuthService but missing from the gateway's cached set, so every newly issued token is rejected. [RAG: RUNBOOK-API-02#Root-Cause-Analysis] [MCP: check_service_dependencies]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-API-02",
+            "section_anchor": "Root-Cause-Analysis",
+            "quoted_snippet": "The new kid is published by AuthService but missing from the gateway's cached set:  \n```bash\ncurl -s https://auth-service.identity.svc/.well-known/jwks.json\n```"
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "check_service_dependencies",
+            "tool_args": {
+              "service_name": "AuthService"
+            },
+            "output_summary": "depends on UserDB (sync, timeout 1000 ms), depended on by APIGateway (sync, timeout 3000 ms)"
+          }
+        ]
+      }
+    ],
+    "confidence_note": "Verified by tool: check_service_dependencies returned depends on UserDB (sync, timeout 1000 ms), depended on by APIGateway (sync, timeout 3000 ms). The mechanism comes from RUNBOOK-API-02 and is consistent with a historical pattern; there are no live metrics, so confirm it with the recommended read-only commands.",
+    "remediation_steps": [
+      "kubectl rollout restart deployment/api-gateway -n gateway",
+      "curl -s https://auth-service.identity.svc/.well-known/jwks.json",
+      "kubectl rollout status deployment/api-gateway -n gateway"
+    ]
+  },
+  "trace": {
+    "session_id": "9cdf3a71c2db",
+    "user_input": "Right after AuthService rotated its signing keys, users who were already logged in started getting 401 on every request from the gateway, even though their tokens are less than an hour old. People who log in fresh are fine. What went wrong with the rotation?",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-12T17:08:49.094288+00:00",
+    "finished_at": "2026-12-12T17:09:03.043845+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-API-02::header::Root-Cause-Analysis::2",
+        "doc_id": "RUNBOOK-API-02",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Gateway JWKS Cache Outlived the Rotation  \n- **Mechanism:** AuthService published a new key and started signing tokens with it immediately. APIGateway still had the old JWKS cached for up to 24 hours and does not refresh it when it sees an unknown `kid`. Every newly issued token is rejected.\n- **How to confirm:** The new `kid` is published by AuthService but missing from the gateway's cached set:  \n```bash\ncurl -s https://auth-service.identity.svc/.well-known/jwks.json\n```  \nThe `kid` in the gateway warning appears in this output.  \n### Old Key Removed Before Tokens Expired  \n- **Mechanism:** AuthService removed the previous key from the JWKS at the same time as the rotation. Tokens signed with it are still valid for up to 1 hour but can no longer be verified, so already logged-in users get 401.\n- **How to confirm:** The `kid` in the failing tokens' headers is no longer listed in the JWKS output.",
+        "query": "401 after key rotation AuthService gateway",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-API-02::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-API-02",
+        "section_anchor": "Service-Overview",
+        "text": "# JWT RS256 Key Rotation Mismatch Causes HTTP 401  \n## Service Overview  \nAuthService, owned by Identity-Team, issues JWT access tokens signed with RS256. Each token header contains a `kid` (key ID) naming the signing key. APIGateway, owned by Platform-Team, verifies every token with the public keys published at AuthService's JWKS endpoint (`/.well-known/jwks.json`) and caches them for 24 hours. Access tokens are valid for 1 hour.",
+        "query": "401 after key rotation AuthService gateway",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-API-02::header::Playbook-Remediation::3",
+        "doc_id": "RUNBOOK-API-02",
+        "section_anchor": "Playbook-Remediation",
+        "text": "## Playbook Remediation  \n### Refresh Gateway Keys  \n1. Restart APIGateway so it fetches the current JWKS:  \n```bash\nkubectl rollout restart deployment/api-gateway -n gateway\nkubectl rollout status deployment/api-gateway -n gateway\n```  \n### Fix the Rotation Procedure  \n1. Rotate in three steps: publish the new key, wait at least the gateway cache TTL (24 hours), then start signing with it.\n2. Keep the old key published for at least the maximum token lifetime (1 hour) after signing stops.\n3. Make APIGateway refetch the JWKS when it sees an unknown `kid`, at most once per minute.\n4. Verify: 401 rate returns to baseline, and the gateway logs no `no matching key for kid` warnings.",
+        "query": "401 after key rotation AuthService gateway",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "401 after key rotation AuthService gateway",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-API-02#Root-Cause-Analysis",
+          "RUNBOOK-API-02#Service-Overview",
+          "RUNBOOK-API-02#Playbook-Remediation"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "AuthService"
+        },
+        "output": [
+          {
+            "service": "UserDB",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 1000
+          },
+          {
+            "service": "APIGateway",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 3000
+          }
+        ],
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "HTTP 401",
+          "service": "Gateway"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "kubectl rollout restart deployment/api-gateway -n gateway"
+        },
+        "output": {
+          "allowed": true,
+          "reason": "Allowed: matches allowlisted prefix 'kubectl rollout restart'.",
+          "matched_rule": "kubectl rollout restart "
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "DIAGNOSED"
+  },
+  "slm_telemetry": [
+    {
+      "step": 36,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 2177.77,
+      "prompt_tokens": 696,
+      "completion_tokens": 118,
+      "total_tokens": 814,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 482
+    },
+    {
+      "step": 37,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 1460.42,
+      "prompt_tokens": 1683,
+      "completion_tokens": 58,
+      "total_tokens": 1741,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 269
+    },
+    {
+      "step": 38,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 10294.94,
+      "prompt_tokens": 1885,
+      "completion_tokens": 552,
+      "total_tokens": 2437,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 2100
+    }
+  ]
+}

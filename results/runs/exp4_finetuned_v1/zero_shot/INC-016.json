@@ -1,0 +1,71 @@
+{
+  "case_id": "INC-016",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "search_runbooks found nothing for this failure and check_service_dependencies returned an empty list for notification-service, so no claim can carry both a [RAG] and an [MCP] citation. Not diagnosing.",
+    "remediation_steps": [
+      "Confirm the failing component and the exact error in the logs of notification-service.",
+      "Escalate to the team that owns notification-service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "32d6b8c1f43e",
+    "user_input": "Customers are receiving the same order confirmation email three or four times, and lag on the notification-service consumer group keeps growing. The group seems to rebalance every few minutes. The email provider's status page shows degraded latency today. Why is this happening?",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-12T17:07:36.903203+00:00",
+    "finished_at": "2026-12-12T17:07:40.748687+00:00",
+    "llm_calls": 2,
+    "retrieved_chunks": [],
+    "searches": [
+      {
+        "query": "email confirmation duplicate consumer group lag",
+        "iteration": 1,
+        "refs": []
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "notification-service"
+        },
+        "output": [],
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 18,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 1410.64,
+      "prompt_tokens": 693,
+      "completion_tokens": 74,
+      "total_tokens": 767,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 354
+    },
+    {
+      "step": 19,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 2421.87,
+      "prompt_tokens": 876,
+      "completion_tokens": 131,
+      "total_tokens": 1007,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 586
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "case_id": "INC-020",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "search_runbooks found nothing for this memcached error and lookup_error_code returned unknown_code for OUT_OF_MEMORY in SessionService, so no claim can carry a [RAG] and an [MCP] citation. Not diagnosing.",
+    "remediation_steps": [
+      "Confirm the failing component with a live metric: what is the memcached hit rate of SessionService? (No runbook covers this failure: escalate to the team that owns SessionService.)"
+    ]
+  },
+  "trace": {
+    "session_id": "d9b298412683",
+    "user_input": "2026-11-15T10:47:03.215Z ERROR [SessionService] [session-writer-4] net.spy.memcached.OperationException: SERVER_ERROR out of memory storing object\n\tat net.spy.memcached.protocol.ascii.OperationImpl.handleError(OperationImpl.java:192)\n\tat com.rootcause.sessions.SessionStore.put(SessionStore.java:66)\n2026-11-15T10:47:03.219Z WARN  [SessionService] [session-writer-4] session not persisted, user will be logged out on next request",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 3,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-12T17:11:05.070702+00:00",
+    "finished_at": "2026-12-12T17:11:12.780916+00:00",
+    "llm_calls": 2,
+    "retrieved_chunks": [],
+    "searches": [
+      {
+        "query": "SessionService net.spy.memcached.OperationException SERVER_ERROR out of memory storing object",
+        "iteration": 1,
+        "refs": []
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-15T10:47:03.215Z ERROR [SessionService] [session-writer-4] net.spy.memcached.OperationException: SERVER_ERROR out of memory storing object\n\tat net.spy.memcached.protocol.ascii.OperationImpl.handleError(OperationImpl.java:192)\n\tat com.rootcause.sessions.SessionStore.put(SessionStore.java:66)\n2026-11-15T10:47:03.219Z WARN  [SessionService] [session-writer-4] session not persisted, user will be logged out on next request"
+        },
+        "output": {
+          "exception_class": "net.spy.memcached.OperationException",
+          "service": "SessionService",
+          "failing_file": "OperationImpl.java:192",
+          "method": "handleError",
+          "error_code": null
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "OUT_OF_MEMORY",
+          "service": "SessionService"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 20,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 4638.13,
+      "prompt_tokens": 4142,
+      "completion_tokens": 238,
+      "total_tokens": 4380,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 918
+    },
+    {
+      "step": 21,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 3058.54,
+      "prompt_tokens": 4760,
+      "completion_tokens": 142,
+      "total_tokens": 4902,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 608
+    }
+  ]
+}

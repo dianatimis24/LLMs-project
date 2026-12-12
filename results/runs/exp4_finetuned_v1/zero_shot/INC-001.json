@@ -1,0 +1,208 @@
+{
+  "case_id": "INC-001",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: Claim 1: quoted_snippet 'FATAL:  remaining connection slots are reserved for non-relication superuser connections' is not an exact substring of retrieved chunk RUNBOOK-PG-01#Common-Error-Signatures.. Evidence gathered: 3 retrieved chunk(s), 3 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "ee6dd0c75898",
+    "user_input": "psycopg2.OperationalError: connection to server at \"orders-db.checkout.svc\" (10.2.4.11), port 5432 failed:\nFATAL:  remaining connection slots are reserved for non-replication superuser connections\nSQLSTATE 53300\n    at OrderService.db.connect()",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-12T17:06:07.237308+00:00",
+    "finished_at": "2026-12-12T17:06:26.661343+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-PG-01::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-PG-01",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Connection Slots Exhausted  \n```text\npsycopg2.OperationalError: connection to server at \"orders-db.checkout.svc\" (10.2.4.11), port 5432 failed:\nFATAL:  remaining connection slots are reserved for non-replication superuser connections\nSQLSTATE 53300\nat OrderService.db.connect()\n```  \n- **Error code:** `53300` (`too_many_connections`)\n- **Exception class:** `psycopg2.OperationalError`\n- **Typical symptom:** `POST /orders` starts failing or hanging during traffic peaks, while CPU on `OrdersDB` stays normal.",
+        "query": "OrderService FATAL remaining connection slots are reserved 53300",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-PG-01::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-PG-01",
+        "section_anchor": "Service-Overview",
+        "text": "# PostgreSQL Connection Pool Exhaustion in OrderService  \n## Service Overview  \nOrderService handles order creation and payment confirmation for the checkout flow. It writes to the `OrdersDB` PostgreSQL primary, owned by Checkout-DB-Team. Order jobs run in async workers (`order-worker`) that open one database session per job. `OrdersDB` is configured with `max_connections = 100`, of which 3 are reserved for superuser connections, so applications can use at most 97.",
+        "query": "OrderService FATAL remaining connection slots are reserved 53300",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-PG-01::header::Root-Cause-Analysis::2",
+        "doc_id": "RUNBOOK-PG-01",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Connection Leak in Order Worker  \n- **Mechanism:** When an order job raises an exception after opening a transaction, the async worker exits without committing, rolling back, or closing the session. The connection stays open in the `idle in transaction` state and is never returned to the pool.\n- **Trigger conditions:** Traffic spikes, when many jobs run at once and more of them fail on downstream timeouts. Leaked connections accumulate until all available slots are used.\n- **How to confirm:** Count connections by application and state. A large, growing number of `idle in transaction` sessions from `order-worker` confirms the leak.  \n```sql\nSELECT application_name, state, count(*)\nFROM pg_stat_activity\nGROUP BY application_name, state\nORDER BY count(*) DESC;\n```  \n### Worker Concurrency Exceeds Connection Budget  \n- **Mechanism:** Each `order-worker` replica opens up to 20 connections. Scaling the deployment from 4 to 6 replicas raises the possible total to 120, above the 97 usable slots, even without a leak.\n- **Trigger conditions:** Horizontal autoscaling or a manual scale-up of `order-worker` without adjusting pool sizes.\n- **How to confirm:** Compare the replica count with the pool size, and check whether most connections are `active` or `idle` (not `idle in transaction`).  \n```bash\nkubectl get deployment order-worker -n checkout\n```",
+        "query": "OrderService FATAL remaining connection slots are reserved 53300",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "OrderService FATAL remaining connection slots are reserved 53300",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-PG-01#Common-Error-Signatures",
+          "RUNBOOK-PG-01#Service-Overview",
+          "RUNBOOK-PG-01#Root-Cause-Analysis"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "psycopg2.OperationalError: connection to server at \"orders-db.checkout.svc\" (10.2.4.11), port 5432 failed:\nFATAL:  remaining connection slots are reserved for non-replication superuser connections\nSQLSTATE 53300\n    at OrderService.db.connect()"
+        },
+        "output": {
+          "exception_class": "psycopg2.OperationalError",
+          "service": "OrderService",
+          "failing_file": "OrderService.db",
+          "method": "connect",
+          "error_code": "53300"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "53300",
+          "service": "OrderService"
+        },
+        "output": {
+          "status": "found",
+          "category": "Database Capacity",
+          "severity": "SEV-2",
+          "owner": "Checkout-DB-Team",
+          "configured_limits": {
+            "max_connections_limit": 100,
+            "superuser_reserved_connections": 3
+          }
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "kubectl get deployment order-worker -n checkout"
+        },
+        "output": {
+          "allowed": true,
+          "reason": "Allowed: matches allowlisted prefix 'kubectl get'.",
+          "matched_rule": "kubectl get "
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [
+      {
+        "iteration": 3,
+        "draft": {
+          "status": "DIAGNOSED",
+          "proposed_root_cause": [
+            {
+              "claim": "SQLSTATE 53300 on OrderService is a SEV-2 Database Capacity error owned by Checkout-DB-Team. [RAG: RUNBOOK-PG-01#Common-Error-Signatures] [MCP: lookup_error_code]",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "RUNBOOK-PG-01",
+                  "section_anchor": "Common-Error-Signatures",
+                  "quoted_snippet": "FATAL:  remaining connection slots are reserved for non-relication superuser connections"
+                }
+              ],
+              "tool_citations": [
+                {
+                  "tool_name": "lookup_error_code",
+                  "tool_args": {
+                    "code": "53300",
+                    "service": "OrderService"
+                  },
+                  "output_summary": "found: category Database Capacity, severity SEV-2, owner Checkout-DB-Team, max_connections_limit=100, superuser_reserved_connections=3"
+                }
+              ]
+            },
+            {
+              "claim": "Connection exhaustion in OrderService is caused by leaked idle-in-transaction sessions or worker concurrency exceeding max_connections_limit=97. [RAG: RUNBOOK-PG-01#Root-Cause-Analysis] [MCP: lookup_error_code]",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "RUNBOOK-PG-01",
+                  "section_anchor": "Root-Cause-Analysis",
+                  "quoted_snippet": "A large, growing number of idle in transaction sessions from order-worker confirms the leak."
+                }
+              ],
+              "tool_citations": [
+                {
+                  "tool_name": "lookup_error_code",
+                  "tool_args": {
+                    "code": "53300",
+                    "service": "OrderService"
+                  },
+                  "output_summary": "found: category Database Capacity, severity SEV-2, owner Checkout-DB-Team, max_connections_limit=100, superuser_reserved_connections=3"
+                }
+              ]
+            }
+          ],
+          "confidence_note": "lookup_error_code confirms the facts (found: category Database Capacity, severity SEV-2, owner Checkout-DB-Team, max_connections_limit=100, superuser_reserved_connections=3). The root-cause mechanism is only consistent with RUNBOOK-PG-01; run the read-only commands to confirm it before acting.",
+          "remediation_steps": [
+            "kubectl get deployment order-worker -n checkout",
+            "SELECT application_name, state, count(*) FROM pg_stat_activity GROUP BY application_name, state ORDER BY count(*) DESC."
+          ]
+        },
+        "violations": [
+          "Claim 1: quoted_snippet 'FATAL:  remaining connection slots are reserved for non-relication superuser connections' is not an exact substring of retrieved chunk RUNBOOK-PG-01#Common-Error-Signatures."
+        ]
+      }
+    ],
+    "rejected": [],
+    "termination": "guardrail_blocked",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 1,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 4256.39,
+      "prompt_tokens": 716,
+      "completion_tokens": 201,
+      "total_tokens": 917,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 716
+    },
+    {
+      "step": 2,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 1752.52,
+      "prompt_tokens": 1945,
+      "completion_tokens": 54,
+      "total_tokens": 1999,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 249
+    },
+    {
+      "step": 3,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 11698.33,
+      "prompt_tokens": 2139,
+      "completion_tokens": 537,
+      "total_tokens": 2676,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 2051
+    }
+  ]
+}

@@ -140,5 +140,17 @@ def test_from_runs_rescore_writes_summaries_inside_the_run_folder(tmp_path, caps
     assert "Tool-Calling Accuracy" in capsys.readouterr().out
 
 
+def test_export_writes_metrics_and_raw_traces_to_one_file(tmp_path):
+    _save_abstentions(tmp_path / "run1")
+    out = tmp_path / "exported.json"
+    code = ep.main(["--gd", GD_PATH, "--out-dir", str(tmp_path), "--run-id", "run1", "--from-runs", "--no-judge",
+                    "--prompt-strategy", "zero_shot", "--export", str(out)])
+    assert code == 0
+    block = json.loads(out.read_text(encoding="utf-8"))["strategies"]["zero_shot"]
+    assert block["metrics"]["json_schema_validity_rate"] == 1.0
+    assert set(block["traces"]) == {e["id"] for e in HELD_OUT}
+    assert all("trace" in t and "output" in t for t in block["traces"].values())
+
+
 def test_from_runs_without_saved_runs_fails_cleanly(tmp_path):
     assert ep.main(["--gd", GD_PATH, "--out-dir", str(tmp_path), "--from-runs", "--no-judge"]) == 2

@@ -1,0 +1,143 @@
+{
+  "case_id": "INC-040",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "search_runbooks found nothing for this HTTP 429 failure and check_service_dependencies returned no slow sync caller for APIGateway, so no claim can carry a [RAG] and an [MCP] citation. Not diagnosing.",
+    "remediation_steps": [
+      "Confirm the failing component and the exact error in the logs of APIGateway.",
+      "Escalate to the team that owns APIGateway: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "7e6a36109db3",
+    "user_input": "Our mobile app gets HTTP 429 Too Many Requests from the API gateway when it syncs the product catalog on startup. What should we change so the sync stops being throttled?",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 3,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-12T17:12:37.832466+00:00",
+    "finished_at": "2026-12-12T17:12:42.381583+00:00",
+    "llm_calls": 2,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-API-03::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-API-03",
+        "section_anchor": "Service-Overview",
+        "text": "# HTTP 502 from TLS Handshake Failure Between Gateway and AuthService  \n## Service Overview  \nAPIGateway, owned by Platform-Team, proxies `/v1/login` and other authentication routes to AuthService over HTTPS on port 8443. AuthService's server certificate is issued by the internal certificate authority. APIGateway verifies the certificate on every new upstream connection and returns `502 Bad Gateway` when the TLS handshake fails.",
+        "query": "APIGateway HTTP 429 Too Many Requests new user",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "PM-2026-03::header::Service-Overview::0",
+        "doc_id": "PM-2026-03",
+        "section_anchor": "Service-Overview",
+        "text": "# Post-Mortem: CoreDNS Timeouts Cause Intermittent Gateway Failures  \n## Service Overview  \n- **Incident date:** 2026-02-27, 18:05-18:52 UTC (47 minutes)\n- **Affected services:** APIGateway (Node.js), which resolves internal service names on every new upstream connection, and CoreDNS, the cluster DNS server (2 replicas in `kube-system`).\n- **Impact:** About 4% of API requests failed with HTTP 502 during an evening marketing campaign. Failures were spread randomly across all upstream services.",
+        "query": "APIGateway HTTP 429 Too Many Requests new user",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-API-02::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-API-02",
+        "section_anchor": "Service-Overview",
+        "text": "# JWT RS256 Key Rotation Mismatch Causes HTTP 401  \n## Service Overview  \nAuthService, owned by Identity-Team, issues JWT access tokens signed with RS256. Each token header contains a `kid` (key ID) naming the signing key. APIGateway, owned by Platform-Team, verifies every token with the public keys published at AuthService's JWKS endpoint (`/.well-known/jwks.json`) and caches them for 24 hours. Access tokens are valid for 1 hour.",
+        "query": "APIGateway HTTP 429 Too Many Requests new user",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "APIGateway HTTP 429 Too Many Requests new user",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-API-03#Service-Overview",
+          "PM-2026-03#Service-Overview",
+          "RUNBOOK-API-02#Service-Overview"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "APIGateway"
+        },
+        "output": [
+          {
+            "service": "AuthService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 3000
+          },
+          {
+            "service": "OrderService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          },
+          {
+            "service": "CatalogService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 3000
+          },
+          {
+            "service": "CartService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 2000
+          },
+          {
+            "service": "RecommendationService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 1000
+          },
+          {
+            "service": "ImageService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 10000
+          },
+          {
+            "service": "CoreDNS",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          }
+        ],
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 41,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 1428.04,
+      "prompt_tokens": 4046,
+      "completion_tokens": 74,
+      "total_tokens": 4120,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 338
+    },
+    {
+      "step": 42,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 3107.15,
+      "prompt_tokens": 4910,
+      "completion_tokens": 138,
+      "total_tokens": 5048,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 576
+    }
+  ]
+}

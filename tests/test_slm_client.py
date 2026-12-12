@@ -17,6 +17,7 @@ from src.slm_client import (
     DEFAULT_SLM_MODEL,
     SLMClient,
     build_llm_client,
+    default_prompt_strategy,
     extract_react_json,
     format_openai_tools,
 )
@@ -407,3 +408,10 @@ def test_slm_client_end_to_end_with_react_agent_and_guardrail():
     assert slm.summary()["steps"] == 2
     assert slm.summary()["total_tokens"] == 1290
     assert [m.extraction_mode for m in slm.metrics] == ["native_tool_calls", "fallback_json"]
+
+
+def test_finetuned_slm_defaults_to_the_prompt_it_was_trained_on():
+    assert default_prompt_strategy("finetuned_slm") == "zero_shot"
+    for model in (None, "commercial", "base_slm"):
+        assert default_prompt_strategy(model) == "few_shot_strict_json"
+    assert build_arg_parser().parse_args(["--model", "finetuned_slm", "x"]).prompt_strategy is None
