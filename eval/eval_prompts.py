@@ -320,6 +320,20 @@ def save_run_record(path: Path, record: RunRecord, slm_telemetry: list[dict[str,
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+def export_run(path: Path, summary: dict[str, Any], run_dir: Path) -> None:
+    """Write ``summary`` plus every scored case's saved trace (and SLM telemetry) as one JSON file."""
+    strategies = {}
+    for name, block in summary["strategies"].items():
+        traces = {
+            case["id"]: json.loads((run_dir / name / f"{case['id']}.json").read_text(encoding="utf-8"))
+            for case in block["cases"]
+        }
+        strategies[name] = {**block, "traces": traces}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {**summary, "strategies": strategies}
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
 def load_run_record(path: Path) -> RunRecord:
     return RunRecord.from_json(json.loads(path.read_text(encoding="utf-8")))
 
@@ -447,6 +461,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--judge-base-url", help="OpenAI-compatible endpoint for the judge")
     p.add_argument("--no-judge", action="store_true", help="deterministic rubric only, no judge calls")
     p.add_argument("--out-dir", default="results/runs")
+    p.add_argument("--export", help="also write the metrics and every raw trace to this single JSON file")
     p.add_argument("--run-id", default=None,
                    help="subfolder name under --out-dir (default: a new UTC timestamp; with --from-runs, the latest run)")
     p.add_argument("--from-runs", action="store_true", help="re-score saved runs only; never call the agent")
@@ -589,6 +604,9 @@ def main(argv: list[str] | None = None) -> int:
         },
     }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    if args.export:
+        export_run(Path(args.export), summary, run_dir)
 
     print(format_table(strategy_metrics))
     print(f"\nWrote {out_dir / 'summary.json'}, {out_dir / 'summary.csv'} and {out_dir / 'per_case.csv'}")

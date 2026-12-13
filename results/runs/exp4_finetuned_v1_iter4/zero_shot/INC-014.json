@@ -1,0 +1,147 @@
+{
+  "case_id": "INC-014",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "lookup_error_code returned unknown_code for QueryCanceled in CatalogService, so no claim can carry both a [RAG] and an [MCP] citation. Not enough evidence to diagnose, even with the runbook chunk.",
+    "remediation_steps": [
+      "Confirm the failing component and the exact error in the logs of CatalogService.",
+      "Escalate to the team that owns CatalogService: no registered code or runbook entry supports a recommendation."
+    ]
+  },
+  "trace": {
+    "session_id": "68dd6a99ed09",
+    "user_input": "2026-11-14T12:00:00.418Z ERROR [CatalogService] [http-nio-8080-exec-41] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:00:00.421Z ERROR [CatalogService] [http-nio-8080-exec-17] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:00:00.425Z ERROR [CatalogService] [http-nio-8080-exec-88] cache error REDIS_TIMEOUT key=catalog:category:phones:page:1, falling back to database\n2026-11-14T12:00:30.902Z ERROR [CatalogService] [http-nio-8080-exec-17] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014\n    at CatalogService.search.products_by_filter()\n2026-11-14T12:05:00.377Z ERROR [CatalogService] [http-nio-8080-exec-03] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:05:30.611Z ERROR [CatalogService] [http-nio-8080-exec-56] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 4,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-13T09:38:42.595260+00:00",
+    "finished_at": "2026-12-13T09:38:57.020922+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-PG-03::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-PG-03",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Query Canceled Due to Statement Timeout  \n```text\npsycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014\nat CatalogService.search.products_by_filter()\n```  \n- **Error code:** `57014` (`query_canceled`)\n- **Exception class:** `psycopg2.errors.QueryCanceled`\n- **Typical symptom:** Search and category pages return HTTP 504 after about 30 seconds. Simple product pages still work.",
+        "query": "CatalogService cache misses after successful writes, QueryCanceled errors",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-CACHE-02::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-CACHE-02",
+        "section_anchor": "Service-Overview",
+        "text": "# Redis Connection Timeout and Cache Stampede in CatalogService  \n## Service Overview  \nCatalogService caches rendered category pages in `CatalogCache`, a Redis instance owned by Catalog-Team, with a fixed TTL of 300 seconds. On a cache miss it rebuilds the page from `CatalogDB`. The Redis client uses a 200 ms socket timeout. Redis executes commands on a single thread, so one slow command delays every other client.",
+        "query": "CatalogService cache misses after successful writes, QueryCanceled errors",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-CACHE-02::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-CACHE-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Timeout Reading from Redis Socket  \n```text\nredis.exceptions.TimeoutError: Timeout reading from socket\nat CatalogService.cache.get_category_page()\nERROR CatalogService: cache error REDIS_TIMEOUT, falling back to database\n```  \n- **Error code:** `REDIS_TIMEOUT` (logged by CatalogService on Redis timeouts)\n- **Exception class:** `redis.exceptions.TimeoutError`\n- **Typical symptom:** Every 5 minutes, latency on category pages spikes and `CatalogDB` CPU jumps to 100%, followed by `SQLSTATE 57014` statement timeouts.",
+        "query": "CatalogService cache misses after successful writes, QueryCanceled errors",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "CatalogService cache misses after successful writes, QueryCanceled errors",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-PG-03#Common-Error-Signatures",
+          "RUNBOOK-CACHE-02#Service-Overview",
+          "RUNBOOK-CACHE-02#Common-Error-Signatures"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-14T12:00:00.418Z ERROR [CatalogService] [http-nio-8080-exec-41] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:00:00.421Z ERROR [CatalogService] [http-nio-8080-exec-17] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:00:00.425Z ERROR [CatalogService] [http-nio-8080-exec-88] cache error REDIS_TIMEOUT key=catalog:category:phones:page:1, falling back to database\n2026-11-14T12:00:30.902Z ERROR [CatalogService] [http-nio-8080-exec-17] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014\n    at CatalogService.search.products_by_filter()\n2026-11-14T12:05:00.377Z ERROR [CatalogService] [http-nio-8080-exec-03] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:05:30.611Z ERROR [CatalogService] [http-nio-8080-exec-56] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014"
+        },
+        "output": {
+          "exception_class": "psycopg2.errors.QueryCanceled",
+          "service": "CatalogService",
+          "failing_file": "CatalogService.search",
+          "method": "products_by_filter",
+          "error_code": "57014"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "QueryCanceled",
+          "service": "CatalogService"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "redis-cli -h redis-service -p 6379 debug object CatalogCache"
+        },
+        "output": {
+          "allowed": false,
+          "reason": "Denied: command does not start with any allowlisted prefix (default deny).",
+          "matched_rule": null
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 17,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 9939.21,
+      "prompt_tokens": 1044,
+      "completion_tokens": 517,
+      "total_tokens": 1561,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1530
+    },
+    {
+      "step": 18,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 1823.7,
+      "prompt_tokens": 2652,
+      "completion_tokens": 68,
+      "total_tokens": 2720,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 270
+    },
+    {
+      "step": 19,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 2640.65,
+      "prompt_tokens": 2829,
+      "completion_tokens": 134,
+      "total_tokens": 2963,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 572
+    }
+  ]
+}

@@ -1,0 +1,143 @@
+{
+  "case_id": "INC-040",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "search_runbooks found nothing for this HTTP 429 failure and check_service_dependencies returned no live metric, so no claim can carry a [RAG] and an [MCP] citation. Not diagnosing.",
+    "remediation_steps": [
+      "Confirm the failing component with a new log query: 'filter span_events by component=APIGateway and status_code=429' in the metrics database.",
+      "Escalate to the team that owns APIGateway: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "e36b9add51ba",
+    "user_input": "Our mobile app gets HTTP 429 Too Many Requests from the API gateway when it syncs the product catalog on startup. What should we change so the sync stops being throttled?",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 4,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-13T09:46:23.863935+00:00",
+    "finished_at": "2026-12-13T09:46:28.698543+00:00",
+    "llm_calls": 2,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-API-03::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-API-03",
+        "section_anchor": "Service-Overview",
+        "text": "# HTTP 502 from TLS Handshake Failure Between Gateway and AuthService  \n## Service Overview  \nAPIGateway, owned by Platform-Team, proxies `/v1/login` and other authentication routes to AuthService over HTTPS on port 8443. AuthService's server certificate is issued by the internal certificate authority. APIGateway verifies the certificate on every new upstream connection and returns `502 Bad Gateway` when the TLS handshake fails.",
+        "query": "APIGateway HTTP 429 Too Many Requests mobile app catalog sync",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "PM-2026-03::header::Service-Overview::0",
+        "doc_id": "PM-2026-03",
+        "section_anchor": "Service-Overview",
+        "text": "# Post-Mortem: CoreDNS Timeouts Cause Intermittent Gateway Failures  \n## Service Overview  \n- **Incident date:** 2026-02-27, 18:05-18:52 UTC (47 minutes)\n- **Affected services:** APIGateway (Node.js), which resolves internal service names on every new upstream connection, and CoreDNS, the cluster DNS server (2 replicas in `kube-system`).\n- **Impact:** About 4% of API requests failed with HTTP 502 during an evening marketing campaign. Failures were spread randomly across all upstream services.",
+        "query": "APIGateway HTTP 429 Too Many Requests mobile app catalog sync",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-API-03::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-API-03",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Upstream SSL Certificate Verify Error  \n```text\n[error] upstream SSL certificate verify error: (10:certificate has expired) while SSL handshaking to upstream,\nclient: 10.0.4.17, server: api.internal, request: \"POST /v1/login HTTP/1.1\",\nupstream: \"https://10.2.7.31:8443/login\"\nHTTP/1.1 502 Bad Gateway\n```  \n- **Error code:** `HTTP 502`\n- **Typical symptom:** All login requests fail with 502 at the same moment, while AuthService itself reports healthy and its logs show no incoming requests.  \n### Handshake Protocol Mismatch  \n```text\n[error] SSL_do_handshake() failed (SSL: error:0A00010B:SSL routines::wrong version number) while SSL handshaking to upstream\n```",
+        "query": "APIGateway HTTP 429 Too Many Requests mobile app catalog sync",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "APIGateway HTTP 429 Too Many Requests mobile app catalog sync",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-API-03#Service-Overview",
+          "PM-2026-03#Service-Overview",
+          "RUNBOOK-API-03#Common-Error-Signatures"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "APIGateway"
+        },
+        "output": [
+          {
+            "service": "AuthService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 3000
+          },
+          {
+            "service": "OrderService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          },
+          {
+            "service": "CatalogService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 3000
+          },
+          {
+            "service": "CartService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 2000
+          },
+          {
+            "service": "RecommendationService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 1000
+          },
+          {
+            "service": "ImageService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 10000
+          },
+          {
+            "service": "CoreDNS",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          }
+        ],
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 47,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 1489.81,
+      "prompt_tokens": 4046,
+      "completion_tokens": 75,
+      "total_tokens": 4121,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 350
+    },
+    {
+      "step": 48,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 3330.75,
+      "prompt_tokens": 5029,
+      "completion_tokens": 142,
+      "total_tokens": 5171,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 613
+    }
+  ]
+}

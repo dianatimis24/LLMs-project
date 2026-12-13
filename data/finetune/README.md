@@ -55,3 +55,31 @@ FastLanguageModel.for_inference(model)
 ollama create rootcause-qwen2.5-7b-ft -f outputs/rootcause-qwen2.5-7b-gguf_gguf/Modelfile
 python -m src.agent --model finetuned_slm "2026-11-12T14:22:01.412Z ERROR [OrderService] SQLSTATE 53300"
 ```
+
+### Option C — Local llama-server with the LoRA adapter (used for Experiment 4)
+Ollama 0.40 rejects LoRA adapters (`Error: LoRA adapters are no longer supported`), and the merged GGUF for Option B is not in the release. The `llama-server` that ships with Ollama can load the adapter on top of the base model instead.
+
+1. Unzip the adapter into `outputs/rootcause-qwen2.5-7b-lora/`.
+2. Convert it with `convert_lora_to_gguf.py` from [llama.cpp](https://github.com/ggml-org/llama.cpp) (Experiment 4 used commit `e73bdeb`):
+   ```bash
+   python <llama.cpp>/convert_lora_to_gguf.py outputs/rootcause-qwen2.5-7b-lora \
+       --base-model-id Qwen/Qwen2.5-7B-Instruct --outtype f16 \
+       --outfile outputs/rootcause-qwen2.5-7b-lora-f16.gguf
+   ```
+3. Start the server (Linux, NVIDIA GPU). `ollama show qwen2.5:7b-instruct-q4_K_M --modelfile` prints the base model path on its `FROM` line.
+   ```bash
+   export LD_LIBRARY_PATH=/usr/local/lib/ollama:/usr/local/lib/ollama/cuda_v13
+   export GGML_BACKEND_PATH=/usr/local/lib/ollama/cuda_v13/libggml-cuda.so
+   /usr/local/lib/ollama/llama-server -m <base model path> \
+       --lora outputs/rootcause-qwen2.5-7b-lora-f16.gguf \
+       --host 127.0.0.1 --port 8089 -c 8192 -ngl 99 --parallel 1 --jinja --alias rootcause-qwen2.5-7b-ft
+   ```
+4. Point the project at it:
+   ```bash
+   export ROOTCAUSE_FINETUNED_SLM_BASE_URL=http://127.0.0.1:8089/v1
+   python -m src.agent --model finetuned_slm "2026-11-12T14:22:01.412Z ERROR [OrderService] SQLSTATE 53300"
+   python -m eval.eval_prompts --model finetuned_slm --split held_out
+   ```
+
+`--model finetuned_slm` uses the `zero_shot` prompt by default in the agent, because the training traces were generated with it.
+

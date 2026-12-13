@@ -689,8 +689,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--prompt-strategy",
         choices=list(PROMPT_STRATEGIES),
-        default=DEFAULT_PROMPT_STRATEGY,
-        help=f"system prompt template from src/prompts.py (default: {DEFAULT_PROMPT_STRATEGY})",
+        help=(
+            "system prompt template from src/prompts.py (default: zero_shot for 'finetuned_slm', which was "
+            f"trained on it, else {DEFAULT_PROMPT_STRATEGY})"
+        ),
     )
     parser.add_argument("--chunking", choices=["header", "naive"], default="header")
     parser.add_argument("--mode", choices=["hybrid", "dense"], default="hybrid", help="retrieval mode")
@@ -721,7 +723,7 @@ def run_cli(argv: list[str] | None = None) -> int:
 
     from src.retriever import get_retriever
 
-    from src.slm_client import build_llm_client
+    from src.slm_client import build_llm_client, default_prompt_strategy
 
     try:
         llm = build_llm_client(args.model, base_url=args.base_url)
@@ -744,7 +746,7 @@ def run_cli(argv: list[str] | None = None) -> int:
             retriever=get_retriever(args.chunking),
             max_iterations=args.max_iterations,
             retrieval_mode=args.mode,
-            prompt_strategy=args.prompt_strategy,
+            prompt_strategy=args.prompt_strategy or default_prompt_strategy(args.model),
             guardrail=output_guardrail,
             input_guardrail=input_guardrail,
             trace_dir=None if args.no_trace else args.trace_dir,

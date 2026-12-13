@@ -1,0 +1,119 @@
+{
+  "case_id": "INC-016",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "search_runbooks found nothing for this failure and check_service_dependencies only confirmed that NotificationService depends on Kafka (async). lookup_error_code returned unknown_code for EmailServiceConcurrentSend, so no claim can carry both a [RAG] and an [MCP] citation. Not diagnosing.",
+    "remediation_steps": [
+      "Confirm the failing component and the exact error in the logs of NotificationService.",
+      "Escalate to the team that owns NotificationService: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "7dbcf96f212f",
+    "user_input": "Customers are receiving the same order confirmation email three or four times, and lag on the notification-service consumer group keeps growing. The group seems to rebalance every few minutes. The email provider's status page shows degraded latency today. Why is this happening?",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 4,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-13T09:38:57.021357+00:00",
+    "finished_at": "2026-12-13T09:39:03.722076+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [],
+    "searches": [
+      {
+        "query": "order confirmation email sent multiple times, consumer group keeps lagging",
+        "iteration": 1,
+        "refs": []
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "NotificationService"
+        },
+        "output": [
+          {
+            "service": "Kafka",
+            "relationship": "depends_on",
+            "call_type": "async",
+            "timeout_ms": null
+          }
+        ],
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "EmailServiceConcurrentSend",
+          "service": "EmailService"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "kafka-console-consumer --from-beginning --topic notification-service-outbox | grep 'OrderConfirmationEmailSent' | sort -u"
+        },
+        "output": {
+          "allowed": false,
+          "reason": "Denied: command chaining or substitution ('|') could run a second, unvalidated command.",
+          "matched_rule": "|"
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 20,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 2290.39,
+      "prompt_tokens": 693,
+      "completion_tokens": 123,
+      "total_tokens": 816,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 560
+    },
+    {
+      "step": 21,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 1458.03,
+      "prompt_tokens": 1022,
+      "completion_tokens": 75,
+      "total_tokens": 1097,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 341
+    },
+    {
+      "step": 22,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 2934.98,
+      "prompt_tokens": 1218,
+      "completion_tokens": 155,
+      "total_tokens": 1373,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 705
+    }
+  ]
+}

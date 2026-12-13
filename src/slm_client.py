@@ -27,6 +27,8 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Any, Sequence
 
+from src.prompts import DEFAULT_PROMPT_STRATEGY, ZERO_SHOT
+
 logger = logging.getLogger("src.slm_client")
 
 DEFAULT_SLM_BASE_URL = "http://localhost:11434/v1"
@@ -478,6 +480,15 @@ class SLMClient:
 # ---------------------------------------------------------------------------
 # Unified model factory (commercial vs base_slm vs finetuned_slm)
 # ---------------------------------------------------------------------------
+
+
+def default_prompt_strategy(model: str | None) -> str:
+    """Prompt strategy to use when the caller does not choose one.
+
+    The fine-tuning traces (RC-23) were generated with the ``zero_shot`` system prompt, so
+    ``finetuned_slm`` defaults to it; every other tier keeps the project default.
+    """
+    return ZERO_SHOT if (model or "").strip().lower() == "finetuned_slm" else DEFAULT_PROMPT_STRATEGY
 
 
 def build_llm_client(

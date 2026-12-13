@@ -22,6 +22,7 @@ from src.prompts import (
     output_schema_json,
 )
 from src.schemas import DiagnosisOutput, SessionTrace, TraceChunk, TraceToolCall
+from src.slm_client import default_prompt_strategy
 
 GD = "data/golden_dataset.json"
 SPECS = [
@@ -285,7 +286,8 @@ def test_agent_rejects_an_unknown_strategy():
 
 def test_agent_cli_accepts_both_strategies_and_defaults_to_strict():
     parser = build_arg_parser()
-    assert parser.parse_args(["x"]).prompt_strategy == FEW_SHOT_STRICT_JSON
+    assert parser.parse_args(["x"]).prompt_strategy is None  # resolved from --model after parsing
+    assert default_prompt_strategy(None) == FEW_SHOT_STRICT_JSON
     assert parser.parse_args(["x", "--prompt-strategy", "zero_shot"]).prompt_strategy == ZERO_SHOT
     with pytest.raises(SystemExit):
         parser.parse_args(["x", "--prompt-strategy", "cot"])

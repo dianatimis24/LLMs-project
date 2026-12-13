@@ -1,0 +1,162 @@
+{
+  "case_id": "INC-036",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: final answer is not a valid DiagnosisOutput: remediation_steps: Field required. Evidence gathered: 3 retrieved chunk(s), 2 tool call(s), 4/4 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "d56599f98ede",
+    "user_input": "Right after AuthService rotated its signing keys, users who were already logged in started getting 401 on every request from the gateway, even though their tokens are less than an hour old. People who log in fresh are fine. What went wrong with the rotation?",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 4,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-13T09:45:12.113597+00:00",
+    "finished_at": "2026-12-13T09:45:35.278260+00:00",
+    "llm_calls": 4,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-API-02::header::Root-Cause-Analysis::2",
+        "doc_id": "RUNBOOK-API-02",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Gateway JWKS Cache Outlived the Rotation  \n- **Mechanism:** AuthService published a new key and started signing tokens with it immediately. APIGateway still had the old JWKS cached for up to 24 hours and does not refresh it when it sees an unknown `kid`. Every newly issued token is rejected.\n- **How to confirm:** The new `kid` is published by AuthService but missing from the gateway's cached set:  \n```bash\ncurl -s https://auth-service.identity.svc/.well-known/jwks.json\n```  \nThe `kid` in the gateway warning appears in this output.  \n### Old Key Removed Before Tokens Expired  \n- **Mechanism:** AuthService removed the previous key from the JWKS at the same time as the rotation. Tokens signed with it are still valid for up to 1 hour but can no longer be verified, so already logged-in users get 401.\n- **How to confirm:** The `kid` in the failing tokens' headers is no longer listed in the JWKS output.",
+        "query": "AuthService signing keys rotation logged in users 401 gateway",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-API-02::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-API-02",
+        "section_anchor": "Service-Overview",
+        "text": "# JWT RS256 Key Rotation Mismatch Causes HTTP 401  \n## Service Overview  \nAuthService, owned by Identity-Team, issues JWT access tokens signed with RS256. Each token header contains a `kid` (key ID) naming the signing key. APIGateway, owned by Platform-Team, verifies every token with the public keys published at AuthService's JWKS endpoint (`/.well-known/jwks.json`) and caches them for 24 hours. Access tokens are valid for 1 hour.",
+        "query": "AuthService signing keys rotation logged in users 401 gateway",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-API-02::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-API-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### No Matching Key for kid  \n```text\nWARN  APIGateway.auth: JWT verification failed: no matching key for kid \"2026-04-key-b\" in cached JWKS\nHTTP/1.1 401 Unauthorized\n{\"error\":\"invalid_token\",\"error_description\":\"signature verification failed\"}\n```  \n- **Error code:** `HTTP 401`\n- **Typical symptom:** Right after a key rotation, users who log in get 401 on every request, while users with older tokens keep working (or the reverse, see below).",
+        "query": "AuthService signing keys rotation logged in users 401 gateway",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "AuthService signing keys rotation logged in users 401 gateway",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-API-02#Root-Cause-Analysis",
+          "RUNBOOK-API-02#Service-Overview",
+          "RUNBOOK-API-02#Common-Error-Signatures"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "AuthService"
+        },
+        "output": [
+          {
+            "service": "UserDB",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 1000
+          },
+          {
+            "service": "APIGateway",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 3000
+          }
+        ],
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "curl -s https://auth-service.identity.svc/.well-known/jwks.json"
+        },
+        "output": {
+          "allowed": true,
+          "reason": "Allowed: matches allowlisted prefix 'curl -s'.",
+          "matched_rule": "curl -s "
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [
+      {
+        "iteration": 3,
+        "reason": "final answer does not match the schema: remediation_steps: Field required",
+        "action": null
+      },
+      {
+        "iteration": 4,
+        "reason": "final answer does not match the schema: remediation_steps: Field required",
+        "action": null
+      }
+    ],
+    "termination": "invalid_output",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 40,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 1240.06,
+      "prompt_tokens": 4061,
+      "completion_tokens": 62,
+      "total_tokens": 4123,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 320
+    },
+    {
+      "step": 41,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 1872.9,
+      "prompt_tokens": 4903,
+      "completion_tokens": 72,
+      "total_tokens": 4975,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 281
+    },
+    {
+      "step": 42,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 11129.74,
+      "prompt_tokens": 5084,
+      "completion_tokens": 555,
+      "total_tokens": 5639,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 2028
+    },
+    {
+      "step": 43,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 8906.65,
+      "prompt_tokens": 5721,
+      "completion_tokens": 445,
+      "total_tokens": 6166,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1605
+    }
+  ]
+}

@@ -1,0 +1,273 @@
+{
+  "case_id": "INC-008",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: Claim 1: quoted_snippet \"OrderService's read router logged a warning when lag exceeded 5 seconds but still sent reads to the replica.\" is not an exact substring of retrieved chunk PM-2026-01#Service-Overview.. Evidence gathered: 3 retrieved chunk(s), 3 tool call(s), 4/4 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "3c62754b75ba",
+    "user_input": "Customers who just placed an order in OrderService are getting 404 Not Found on the confirmation page (GET /orders/{id}), even though the order exists in OrdersDB primary. Logs show OrderService.read_router warning that replica lag exceeds 5s.",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 4,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-13T09:37:57.862437+00:00",
+    "finished_at": "2026-12-13T09:38:21.817094+00:00",
+    "llm_calls": 4,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "PM-2026-01::header::Common-Error-Signatures::1",
+        "doc_id": "PM-2026-01",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Replica Lag Warnings and 404 on Fresh Orders  \n```text\nWARN  OrderService.read_router: replica lag 94.2s exceeds threshold 5s, routing anyway\nINFO  GET /orders/7f3a9c21 -> 404 Not Found (order not found)\n```  \n- **Observed:** Replication lag on `OrdersDBReplica` grew from under 1 second to a peak of 11 minutes.\n- **Observed:** Orders were written successfully on the primary; only reads from the replica were missing them.",
+        "query": "OrderService 404 Not Found GET /orders/{id} confirmation page replica lag",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "PM-2026-01::header::Service-Overview::0",
+        "doc_id": "PM-2026-01",
+        "section_anchor": "Service-Overview",
+        "text": "# Post-Mortem: Read Replica Replication Lag Causes Missing Orders  \n## Service Overview  \n- **Incident date:** 2026-03-18, 01:40-02:55 UTC (75 minutes)\n- **Affected service:** OrderService, which sends writes to the `OrdersDB` primary and order-history reads to the `OrdersDBReplica` streaming replica.\n- **Impact:** Customers who placed an order were told it did not exist when they opened the confirmation page. About 2,300 `GET /orders/{id}` requests returned 404, and support received 140 tickets about missing orders.",
+        "query": "OrderService 404 Not Found GET /orders/{id} confirmation page replica lag",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "PM-2026-01::header::Root-Cause-Analysis::2",
+        "doc_id": "PM-2026-01",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### WAL Burst from the Nightly Archive Job  \nThe nightly archive job moved 4 million completed orders to an archive table using a single large `UPDATE` and `DELETE`. This generated about 40 GB of WAL in under 20 minutes. The replica runs on a disk with lower IOPS than the primary and could not replay WAL fast enough, so replay fell further behind for over an hour.  \nHow it was confirmed, on the replica:  \n```sql\nSELECT now() - pg_last_xact_replay_timestamp() AS replay_lag;\n```  \n### Read Router Ignored Lag  \nOrderService's read router logged a warning when lag exceeded 5 seconds but still sent reads to the replica. There was no fallback to the primary for reads that must see the caller's own recent writes.",
+        "query": "OrderService 404 Not Found GET /orders/{id} confirmation page replica lag",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "OrderService 404 Not Found GET /orders/{id} confirmation page replica lag",
+        "iteration": 1,
+        "refs": [
+          "PM-2026-01#Common-Error-Signatures",
+          "PM-2026-01#Service-Overview",
+          "PM-2026-01#Root-Cause-Analysis"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "Customers who just placed an order in OrderService are getting 404 Not Found on the confirmation page (GET /orders/{id}), even though the order exists in OrdersDB primary. Logs show OrderService.read_router warning that replica lag exceeds 5s."
+        },
+        "output": {
+          "exception_class": null,
+          "service": "OrderService",
+          "failing_file": null,
+          "method": null,
+          "error_code": null
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "404",
+          "service": "OrderService"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "SELECT now() - pg_last_xact_replay_timestamp() AS replay_lag;"
+        },
+        "output": {
+          "allowed": true,
+          "reason": "Allowed: matches allowlisted prefix 'SELECT'.",
+          "matched_rule": "SELECT "
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [
+      {
+        "iteration": 3,
+        "draft": {
+          "status": "DIAGNOSED",
+          "proposed_root_cause": [
+            {
+              "claim": "OrderService uses a read-only streaming replica of OrdersDB for order-history reads. [RAG: PM-2026-01#Service-Overview] [MCP: tool call 'lookup_error_code' returned 'unknown_code']",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "PM-2026-01",
+                  "section_anchor": "Service-Overview",
+                  "quoted_snippet": "OrderService's read router logged a warning when lag exceeded 5 seconds but still sent reads to the replica."
+                }
+              ],
+              "tool_citations": [
+                {
+                  "tool_name": "lookup_error_code",
+                  "tool_args": {
+                    "code": "404",
+                    "service": "OrderService"
+                  },
+                  "output_summary": "unknown_code: no category, severity or owner; no registered limits"
+                }
+              ]
+            },
+            {
+              "claim": "The replica fell behind because the nightly archive job wrote a large transaction that the disk could not replay fast enough. [RAG: PM-2026-01#Root-Cause-Analysis] [MCP: tool call 'lookup_error_code' returned 'unknown_code']",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "PM-2026-01",
+                  "section_anchor": "Root-Cause-Analysis",
+                  "quoted_snippet": "The replica runs on a disk with lower IOPS than the primary and could not replay WAL fast enough, so replay fell further behind for over an hour."
+                }
+              ],
+              "tool_citations": [
+                {
+                  "tool_name": "lookup_error_code",
+                  "tool_args": {
+                    "code": "404",
+                    "service": "OrderService"
+                  },
+                  "output_summary": "unknown_code: no category, severity or owner; no registered limits"
+                }
+              ]
+            }
+          ],
+          "confidence_note": "lookup_error_code returned unknown_code: no category, severity or owner; no registered limits. The mechanism comes from PM-2026-01 and is consistent with a historical pattern; there are no live metrics, so confirm it with the recommended read-only commands.",
+          "remediation_steps": [
+            "SELECT now() - pg_last_xact_replay_timestamp() AS replay_lag;",
+            "SELECT now() - clock_timestamp() AS now;"
+          ]
+        },
+        "violations": [
+          "Claim 1: quoted_snippet \"OrderService's read router logged a warning when lag exceeded 5 seconds but still sent reads to the replica.\" is not an exact substring of retrieved chunk PM-2026-01#Service-Overview."
+        ]
+      },
+      {
+        "iteration": 4,
+        "draft": {
+          "status": "DIAGNOSED",
+          "proposed_root_cause": [
+            {
+              "claim": "OrderService uses a read-only streaming replica of OrdersDB for order-history reads. [RAG: PM-2026-01#Service-Overview] [MCP: tool call 'lookup_error_code' returned 'unknown_code']",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "PM-2026-01",
+                  "section_anchor": "Service-Overview",
+                  "quoted_snippet": "OrderService's read router logged a warning when lag exceeded 5 seconds but still sent reads to the replica."
+                }
+              ],
+              "tool_citations": [
+                {
+                  "tool_name": "lookup_error_code",
+                  "tool_args": {
+                    "code": "404",
+                    "service": "OrderService"
+                  },
+                  "output_summary": "unknown_code: no category, severity or owner; no registered limits"
+                }
+              ]
+            },
+            {
+              "claim": "The replica fell behind because the nightly archive job wrote a large transaction that the disk could not replay fast enough. [RAG: PM-2026-01#Root-Cause-Analysis] [MCP: tool call 'lookup_error_code' returned 'unknown_code']",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "PM-2026-01",
+                  "section_anchor": "Root-Cause-Analysis",
+                  "quoted_snippet": "The replica runs on a disk with lower IOPS than the primary and could not replay WAL fast enough, so replay fell further behind for over an hour."
+                }
+              ],
+              "tool_citations": [
+                {
+                  "tool_name": "lookup_error_code",
+                  "tool_args": {
+                    "code": "404",
+                    "service": "OrderService"
+                  },
+                  "output_summary": "unknown_code: no category, severity or owner; no registered limits"
+                }
+              ]
+            }
+          ],
+          "confidence_note": "lookup_error_code returned unknown_code: no category, severity or owner; no registered limits. The mechanism comes from PM-2026-01 and is consistent with a historical pattern; there are no live metrics, so confirm it with the recommended read-only commands.",
+          "remediation_steps": [
+            "SELECT now() - pg_last_xact_replay_timestamp() AS replay_lag;",
+            "SELECT now() - clock_timestamp() AS now;"
+          ]
+        },
+        "violations": [
+          "Claim 1: quoted_snippet \"OrderService's read router logged a warning when lag exceeded 5 seconds but still sent reads to the replica.\" is not an exact substring of retrieved chunk PM-2026-01#Service-Overview."
+        ]
+      }
+    ],
+    "rejected": [],
+    "termination": "guardrail_blocked",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 7,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 3377.1,
+      "prompt_tokens": 696,
+      "completion_tokens": 176,
+      "total_tokens": 872,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 703
+    },
+    {
+      "step": 8,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 1788.33,
+      "prompt_tokens": 1731,
+      "completion_tokens": 71,
+      "total_tokens": 1802,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 277
+    },
+    {
+      "step": 9,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 9322.14,
+      "prompt_tokens": 1907,
+      "completion_tokens": 494,
+      "total_tokens": 2401,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1889
+    },
+    {
+      "step": 10,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 9442.49,
+      "prompt_tokens": 2547,
+      "completion_tokens": 489,
+      "total_tokens": 3036,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1867
+    }
+  ]
+}

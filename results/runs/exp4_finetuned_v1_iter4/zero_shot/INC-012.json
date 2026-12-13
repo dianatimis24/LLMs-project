@@ -1,0 +1,178 @@
+{
+  "case_id": "INC-012",
+  "output": {
+    "status": "DIAGNOSED",
+    "proposed_root_cause": [
+      {
+        "claim": "CartCache is limited to 2 GB with maxmemory-policy noeviction, so writes are rejected once memory is full. [RAG: RUNBOOK-CACHE-01#Service-Overview] [MCP: check_service_dependencies]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-CACHE-01",
+            "section_anchor": "Service-Overview",
+            "quoted_snippet": "CartCache is configured with maxmemory 2gb and maxmemory-policy noeviction, chosen so that carts are never silently dropped."
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "check_service_dependencies",
+            "tool_args": {
+              "service_name": "CartService"
+            },
+            "output_summary": "depends on CartCache (sync, timeout 200 ms); depended on by APIGateway (sync, timeout 2000 ms)"
+          }
+        ]
+      },
+      {
+        "claim": "Cart keys written without a TTL accumulate until memory reaches maxmemory, triggering OOM command not allowed. [RAG: RUNBOOK-CACHE-01#Root-Cause-Analysis] [MCP: check_service_dependencies]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-CACHE-01",
+            "section_anchor": "Root-Cause-Analysis",
+            "quoted_snippet": "Abandoned carts accumulate until memory reaches maxmemory."
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "check_service_dependencies",
+            "tool_args": {
+              "service_name": "CartService"
+            },
+            "output_summary": "depends on CartCache (sync, timeout 200 ms); depended on by APIGateway (sync, timeout 2000 ms)"
+          }
+        ]
+      }
+    ],
+    "confidence_note": "check_service_dependencies confirms the facts (depends on CartCache (sync, timeout 200 ms); depended on by APIGateway (sync, timeout 2000 ms)). The root-cause mechanism is only consistent with RUNBOOK-CACHE-01; run the read-only commands to confirm it before acting.",
+    "remediation_steps": [
+      "redis-cli INFO keyspace",
+      "redis-cli INFO memory",
+      "redis-cli --bigkeys"
+    ]
+  },
+  "trace": {
+    "session_id": "8ab6f494dcd0",
+    "user_input": "Since this morning customers can't add anything to their cart: POST /cart/items returns 500, but viewing existing carts still works. CartService logs say 'OOM command not allowed'. The Redis memory graph has been climbing steadily for about two weeks, since we refactored the cart storage code. What is going on and how do we fix it safely?",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 4,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-13T09:38:30.404582+00:00",
+    "finished_at": "2026-12-13T09:38:42.594843+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-CACHE-01::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-CACHE-01",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### OOM Command Not Allowed  \n```text\nredis.exceptions.ResponseError: OOM command not allowed when used memory > 'maxmemory'.\nat CartService.cart_store.save_cart()\n```  \n- **Error code:** `OOM`\n- **Exception class:** `redis.exceptions.ResponseError`\n- **Typical symptom:** Customers cannot add items to their cart (HTTP 500 on `POST /cart/items`), while reading existing carts still works.",
+        "query": "CartService 500 POST /cart/items OOM command not allowed Redis",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-CACHE-01::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-CACHE-01",
+        "section_anchor": "Service-Overview",
+        "text": "# Redis OOM Command Not Allowed in CartService  \n## Service Overview  \nCartService stores shopping carts in `CartCache`, a Redis instance owned by Cart-Team. `CartCache` is configured with `maxmemory 2gb` and `maxmemory-policy noeviction`, chosen so that carts are never silently dropped. With `noeviction`, Redis rejects every write once memory is full.",
+        "query": "CartService 500 POST /cart/items OOM command not allowed Redis",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-CACHE-01::header::Root-Cause-Analysis::2",
+        "doc_id": "RUNBOOK-CACHE-01",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Cart Keys Written Without TTL  \n- **Mechanism:** A refactor of `save_cart()` replaced `SETEX` with `SET`, so cart keys no longer expire. Abandoned carts accumulate until memory reaches `maxmemory`. With `noeviction`, Redis then refuses all writes.\n- **Trigger conditions:** Days to weeks after the change, depending on traffic. Often noticed during a traffic peak, when memory crosses the limit.\n- **How to confirm:** Compare total keys with keys that have an expiry. If `expires` is far below `keys`, most keys have no TTL:  \n```bash\nredis-cli INFO keyspace\nredis-cli INFO memory\n```  \n`used_memory` close to `maxmemory` in the memory section confirms memory is full.  \n### Unexpectedly Large Values  \n- **Mechanism:** A few carts store full product objects instead of product IDs, growing to several MB each.\n- **How to confirm:** Look for the largest keys:  \n```bash\nredis-cli --bigkeys\n```",
+        "query": "CartService 500 POST /cart/items OOM command not allowed Redis",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "CartService 500 POST /cart/items OOM command not allowed Redis",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-CACHE-01#Common-Error-Signatures",
+          "RUNBOOK-CACHE-01#Service-Overview",
+          "RUNBOOK-CACHE-01#Root-Cause-Analysis"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "CartService"
+        },
+        "output": [
+          {
+            "service": "CartCache",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 200
+          },
+          {
+            "service": "APIGateway",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 2000
+          }
+        ],
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "redis-cli INFO keyspace"
+        },
+        "output": {
+          "allowed": true,
+          "reason": "Allowed: matches allowlisted prefix 'redis-cli INFO'.",
+          "matched_rule": "redis-cli INFO"
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "DIAGNOSED"
+  },
+  "slm_telemetry": [
+    {
+      "step": 14,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 1628.57,
+      "prompt_tokens": 717,
+      "completion_tokens": 84,
+      "total_tokens": 801,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 351
+    },
+    {
+      "step": 15,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 1280.29,
+      "prompt_tokens": 1522,
+      "completion_tokens": 48,
+      "total_tokens": 1570,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 201
+    },
+    {
+      "step": 16,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 9266.86,
+      "prompt_tokens": 1666,
+      "completion_tokens": 487,
+      "total_tokens": 2153,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1850
+    }
+  ]
+}
