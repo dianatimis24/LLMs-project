@@ -1,0 +1,395 @@
+{
+  "description": "Scenario groups of the Golden Dataset (Milestone 2 feedback: keeping related cases together). A group is one failure scenario: the same runbook AND the same root-cause mechanism. held_out_subsets classifies every held_out case: seen_scenario = its scenario also has an adaptation case (same failure, other input: log vs. symptom), new_sub_cause = its runbook is covered in adaptation but by a different mechanism, out_of_scope = INSUFFICIENT_EVIDENCE expected. Report fine-tuned results per subset (RC-27). Checked by tests/test_golden_dataset.py.",
+  "held_out_subsets": {
+    "seen_scenario": [
+      "INC-001",
+      "INC-004",
+      "INC-008",
+      "INC-012",
+      "INC-016",
+      "INC-028",
+      "INC-029",
+      "INC-030"
+    ],
+    "new_sub_cause": [
+      "INC-014",
+      "INC-032",
+      "INC-036",
+      "INC-038"
+    ],
+    "out_of_scope": [
+      "INC-010",
+      "INC-020",
+      "INC-027",
+      "INC-040"
+    ]
+  },
+  "held_out_cases": {
+    "INC-001": {
+      "subset": "seen_scenario",
+      "group": "PG01-connection-exhaustion",
+      "runbook": "RUNBOOK-PG-01",
+      "related_adaptation_cases": [
+        "INC-002"
+      ]
+    },
+    "INC-004": {
+      "subset": "seen_scenario",
+      "group": "PG02-inventory-deadlock",
+      "runbook": "RUNBOOK-PG-02",
+      "related_adaptation_cases": [
+        "INC-003"
+      ]
+    },
+    "INC-008": {
+      "subset": "seen_scenario",
+      "group": "PM01-replica-lag-reads",
+      "runbook": "PM-2026-01",
+      "related_adaptation_cases": [
+        "INC-007"
+      ]
+    },
+    "INC-010": {
+      "subset": "out_of_scope",
+      "group": "OOS-INC-010",
+      "runbook": null,
+      "related_adaptation_cases": []
+    },
+    "INC-012": {
+      "subset": "seen_scenario",
+      "group": "CACHE01-redis-oom-noeviction",
+      "runbook": "RUNBOOK-CACHE-01",
+      "related_adaptation_cases": [
+        "INC-011"
+      ]
+    },
+    "INC-014": {
+      "subset": "new_sub_cause",
+      "group": "CACHE02-cache-stampede",
+      "runbook": "RUNBOOK-CACHE-02",
+      "related_adaptation_cases": [
+        "INC-013"
+      ]
+    },
+    "INC-016": {
+      "subset": "seen_scenario",
+      "group": "KAFKA01-poll-interval-rebalance",
+      "runbook": "RUNBOOK-KAFKA-01",
+      "related_adaptation_cases": [
+        "INC-015"
+      ]
+    },
+    "INC-020": {
+      "subset": "out_of_scope",
+      "group": "OOS-INC-020",
+      "runbook": null,
+      "related_adaptation_cases": []
+    },
+    "INC-027": {
+      "subset": "out_of_scope",
+      "group": "OOS-INC-027",
+      "runbook": null,
+      "related_adaptation_cases": []
+    },
+    "INC-028": {
+      "subset": "seen_scenario",
+      "group": "INFRA02-startup-liveness",
+      "runbook": "RUNBOOK-INFRA-02",
+      "related_adaptation_cases": [
+        "INC-023"
+      ]
+    },
+    "INC-029": {
+      "subset": "seen_scenario",
+      "group": "INFRA03-ephemeral-storage-eviction",
+      "runbook": "RUNBOOK-INFRA-03",
+      "related_adaptation_cases": [
+        "INC-025",
+        "INC-026"
+      ]
+    },
+    "INC-030": {
+      "subset": "seen_scenario",
+      "group": "INFRA02-startup-liveness",
+      "runbook": "RUNBOOK-INFRA-02",
+      "related_adaptation_cases": [
+        "INC-023"
+      ]
+    },
+    "INC-032": {
+      "subset": "new_sub_cause",
+      "group": "API01-retry-storm",
+      "runbook": "RUNBOOK-API-01",
+      "related_adaptation_cases": [
+        "INC-031"
+      ]
+    },
+    "INC-036": {
+      "subset": "new_sub_cause",
+      "group": "API02-old-key-removed",
+      "runbook": "RUNBOOK-API-02",
+      "related_adaptation_cases": [
+        "INC-035"
+      ]
+    },
+    "INC-038": {
+      "subset": "new_sub_cause",
+      "group": "API03-tls-version-mismatch",
+      "runbook": "RUNBOOK-API-03",
+      "related_adaptation_cases": [
+        "INC-037"
+      ]
+    },
+    "INC-040": {
+      "subset": "out_of_scope",
+      "group": "OOS-INC-040",
+      "runbook": null,
+      "related_adaptation_cases": []
+    }
+  },
+  "groups": [
+    {
+      "group": "PG01-connection-exhaustion",
+      "runbook": "RUNBOOK-PG-01",
+      "mechanism": "OrderService exhausts the 97 usable OrdersDB connections (SQLSTATE 53300).",
+      "cases": {
+        "INC-001": "held_out",
+        "INC-002": "adaptation"
+      }
+    },
+    {
+      "group": "PG02-inventory-deadlock",
+      "runbook": "RUNBOOK-PG-02",
+      "mechanism": "Concurrent multi-item orders lock inventory_reservations rows in inconsistent order (40P01).",
+      "cases": {
+        "INC-003": "adaptation",
+        "INC-004": "held_out"
+      }
+    },
+    {
+      "group": "PG03-slow-search-query",
+      "runbook": "RUNBOOK-PG-03",
+      "mechanism": "Search queries on the 8M-row products table exceed the 30 s statement_timeout (57014).",
+      "cases": {
+        "INC-005": "adaptation"
+      }
+    },
+    {
+      "group": "PG03-stale-statistics",
+      "runbook": "RUNBOOK-PG-03",
+      "mechanism": "After the nightly bulk import, stale table statistics make the planner choose a sequential scan (57014).",
+      "cases": {
+        "INC-006": "adaptation"
+      }
+    },
+    {
+      "group": "PM01-replica-lag-reads",
+      "runbook": "PM-2026-01",
+      "mechanism": "Reads routed to OrdersDBReplica while replication lag exceeds 5 s return 404 for new orders.",
+      "cases": {
+        "INC-007": "adaptation",
+        "INC-008": "held_out"
+      }
+    },
+    {
+      "group": "CACHE01-redis-oom-noeviction",
+      "runbook": "RUNBOOK-CACHE-01",
+      "mechanism": "CartCache is full at 2048 MB with noeviction, so Redis rejects writes (OOM).",
+      "cases": {
+        "INC-011": "adaptation",
+        "INC-012": "held_out"
+      }
+    },
+    {
+      "group": "CACHE02-slow-command",
+      "runbook": "RUNBOOK-CACHE-02",
+      "mechanism": "A slow blocking command (KEYS) stalls single-threaded Redis past the 200 ms socket timeout.",
+      "cases": {
+        "INC-013": "adaptation"
+      }
+    },
+    {
+      "group": "CACHE02-cache-stampede",
+      "runbook": "RUNBOOK-CACHE-02",
+      "mechanism": "Popular keys share a fixed 300 s TTL and expire together, so requests stampede the database.",
+      "cases": {
+        "INC-014": "held_out"
+      }
+    },
+    {
+      "group": "KAFKA01-poll-interval-rebalance",
+      "runbook": "RUNBOOK-KAFKA-01",
+      "mechanism": "Slow email calls exceed max.poll.interval.ms, causing rebalances and duplicate emails.",
+      "cases": {
+        "INC-015": "adaptation",
+        "INC-016": "held_out"
+      }
+    },
+    {
+      "group": "PM02-poison-pill",
+      "runbook": "PM-2026-02",
+      "mechanism": "A record with a null required field blocks one partition; deserialization errors bypass the DLQ.",
+      "cases": {
+        "INC-017": "adaptation",
+        "INC-018": "adaptation"
+      }
+    },
+    {
+      "group": "INFRA01-jvm-oomkilled",
+      "runbook": "RUNBOOK-INFRA-01",
+      "mechanism": "-Xmx equals the container limit, so the JVM is OOMKilled (exit 137).",
+      "cases": {
+        "INC-021": "adaptation"
+      }
+    },
+    {
+      "group": "INFRA02-startup-liveness",
+      "runbook": "RUNBOOK-INFRA-02",
+      "mechanism": "The liveness probe kills InventoryService before its 45 s catalog load finishes (CrashLoopBackOff).",
+      "cases": {
+        "INC-023": "adaptation",
+        "INC-028": "held_out",
+        "INC-030": "held_out"
+      }
+    },
+    {
+      "group": "INFRA02-db-in-liveness",
+      "runbook": "RUNBOOK-INFRA-02",
+      "mechanism": "The liveness probe queries InventoryDB, so a slow database restarts every pod at once.",
+      "cases": {
+        "INC-024": "adaptation"
+      }
+    },
+    {
+      "group": "INFRA03-ephemeral-storage-eviction",
+      "runbook": "RUNBOOK-INFRA-03",
+      "mechanism": "Failed ImageService resizes leave /tmp files that fill node ephemeral storage, causing evictions.",
+      "cases": {
+        "INC-025": "adaptation",
+        "INC-026": "adaptation",
+        "INC-029": "held_out"
+      }
+    },
+    {
+      "group": "API01-slow-downstream",
+      "runbook": "RUNBOOK-API-01",
+      "mechanism": "FraudDetectionService does not answer within PaymentGateway's 2000 ms gRPC deadline.",
+      "cases": {
+        "INC-031": "adaptation"
+      }
+    },
+    {
+      "group": "API01-retry-storm",
+      "runbook": "RUNBOOK-API-01",
+      "mechanism": "Up to 3 retries per failed call amplify load on FraudDetectionService (retry storm).",
+      "cases": {
+        "INC-032": "held_out"
+      }
+    },
+    {
+      "group": "PM04-cold-start-pods",
+      "runbook": "PM-2026-04",
+      "mechanism": "Newly scaled FraudDetectionService pods load the model lazily on a cold JVM.",
+      "cases": {
+        "INC-033": "adaptation",
+        "INC-034": "adaptation"
+      }
+    },
+    {
+      "group": "API02-jwks-cache-ttl",
+      "runbook": "RUNBOOK-API-02",
+      "mechanism": "APIGateway caches the JWKS for 24 h and does not refresh on an unknown kid, so new tokens fail.",
+      "cases": {
+        "INC-035": "adaptation"
+      }
+    },
+    {
+      "group": "API02-old-key-removed",
+      "runbook": "RUNBOOK-API-02",
+      "mechanism": "AuthService removed the previous key at rotation, so tokens of logged-in users fail.",
+      "cases": {
+        "INC-036": "held_out"
+      }
+    },
+    {
+      "group": "API03-expired-certificate",
+      "runbook": "RUNBOOK-API-03",
+      "mechanism": "AuthService's manually issued TLS certificate expired (HTTP 502 at the gateway).",
+      "cases": {
+        "INC-037": "adaptation"
+      }
+    },
+    {
+      "group": "API03-tls-version-mismatch",
+      "runbook": "RUNBOOK-API-03",
+      "mechanism": "TLS version mismatch between APIGateway and AuthService ('wrong version number').",
+      "cases": {
+        "INC-038": "held_out"
+      }
+    },
+    {
+      "group": "OOS-INC-009",
+      "runbook": null,
+      "mechanism": "Out of scope: Cassandra (BillingArchiveService); no runbook or registry entry.",
+      "cases": {
+        "INC-009": "adaptation"
+      }
+    },
+    {
+      "group": "OOS-INC-010",
+      "runbook": null,
+      "mechanism": "Out of scope: Neo4j (GraphAnalyticsService); no runbook or registry entry.",
+      "cases": {
+        "INC-010": "held_out"
+      }
+    },
+    {
+      "group": "OOS-INC-019",
+      "runbook": null,
+      "mechanism": "Out of scope: RabbitMQ (BillingService); no runbook or registry entry.",
+      "cases": {
+        "INC-019": "adaptation"
+      }
+    },
+    {
+      "group": "OOS-INC-020",
+      "runbook": null,
+      "mechanism": "Out of scope: Memcached (SessionService); no runbook or registry entry.",
+      "cases": {
+        "INC-020": "held_out"
+      }
+    },
+    {
+      "group": "OOS-INC-022",
+      "runbook": null,
+      "mechanism": "Out of scope: React hydration (StorefrontWeb); no runbook or registry entry.",
+      "cases": {
+        "INC-022": "adaptation"
+      }
+    },
+    {
+      "group": "OOS-INC-027",
+      "runbook": null,
+      "mechanism": "Out of scope: Image CDN 403; no runbook or registry entry.",
+      "cases": {
+        "INC-027": "held_out"
+      }
+    },
+    {
+      "group": "OOS-INC-039",
+      "runbook": null,
+      "mechanism": "Out of scope: OAuth2 invalid_grant (AuthService); no runbook or registry entry.",
+      "cases": {
+        "INC-039": "adaptation"
+      }
+    },
+    {
+      "group": "OOS-INC-040",
+      "runbook": null,
+      "mechanism": "Out of scope: API gateway 429 rate limiting; no runbook or registry entry.",
+      "cases": {
+        "INC-040": "held_out"
+      }
+    }
+  ]
+}
