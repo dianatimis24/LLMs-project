@@ -1,0 +1,93 @@
+{
+  "case_id": "INC-027",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "search_runbooks found nothing for this failure and lookup_error_code returned unknown_code for 403 AccessDenied in ImageCDN, so no claim can carry both a [RAG] and an [MCP] citation. Not diagnosing.",
+    "remediation_steps": [
+      "Confirm the failing component and the exact error in the logs of ImageCDN.",
+      "Escalate to the team that owns ImageCDN: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "0d4e4542f57c",
+    "user_input": "Product images on the category pages return 403 AccessDenied from the image CDN since about 09:00 UTC. The bucket policy was not changed and the origin files are still there.",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 4,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-13T09:39:11.486889+00:00",
+    "finished_at": "2026-12-13T09:39:17.319213+00:00",
+    "llm_calls": 2,
+    "retrieved_chunks": [],
+    "searches": [
+      {
+        "query": "category pages images 403 AccessDenied 09:00 UTC",
+        "iteration": 1,
+        "refs": []
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "Product images on the category pages return 403 AccessDenied from the image CDN since about 09:00 UTC. The bucket policy was not changed and the origin files are still there."
+        },
+        "output": {
+          "exception_class": null,
+          "service": null,
+          "failing_file": null,
+          "method": null,
+          "error_code": null
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "AccessDenied",
+          "service": "ImageCDN"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 25,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 2998.61,
+      "prompt_tokens": 684,
+      "completion_tokens": 160,
+      "total_tokens": 844,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 623
+    },
+    {
+      "step": 26,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 2821.32,
+      "prompt_tokens": 1093,
+      "completion_tokens": 146,
+      "total_tokens": 1239,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 576
+    }
+  ]
+}

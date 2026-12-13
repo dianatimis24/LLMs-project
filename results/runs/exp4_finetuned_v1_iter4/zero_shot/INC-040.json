@@ -1,0 +1,98 @@
+{
+  "case_id": "INC-040",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "search_runbooks found nothing for this symptom. lookup_error_code returned unknown_code for 429 in APIGateway, so no claim can carry both a [RAG] and an [MCP] citation. Not diagnosing.",
+    "remediation_steps": [
+      "Confirm the failing component and the exact error in the logs of APIGateway.",
+      "Escalate to the team that owns APIGateway (found in the service registry)."
+    ]
+  },
+  "trace": {
+    "session_id": "cf535a9ef55e",
+    "user_input": "Our mobile app gets HTTP 429 Too Many Requests from the API gateway when it syncs the product catalog on startup. What should we change so the sync stops being throttled?",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 4,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-13T09:41:10.044166+00:00",
+    "finished_at": "2026-12-13T09:41:15.091490+00:00",
+    "llm_calls": 2,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "PM-2026-03::header::Root-Cause-Analysis::2",
+        "doc_id": "PM-2026-03",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### CoreDNS Under-Provisioned for Query Volume  \nTraffic tripled during the campaign. CoreDNS still ran with 2 replicas and a CPU limit of 100m each, sized years earlier. CPU throttling made CoreDNS answer slowly, and lookups exceeded the client's timeout, producing `EAI_AGAIN` (temporary DNS failure).  \nHow it was confirmed:  \n```bash\nkubectl top pods -n kube-system -l k8s-app=kube-dns\nkubectl logs -n kube-system -l k8s-app=kube-dns --tail=100\n```  \n### Query Amplification from ndots:5  \nPods use the Kubernetes default `ndots:5`, so a name with fewer than 5 dots is first tried with every search domain. Each lookup of an external name, such as the payment provider's API, generated up to 5 failed queries before the correct one. This multiplied the load on CoreDNS. APIGateway also had no DNS caching, so it repeated these lookups for every new connection.",
+        "query": "APIGateway 429 TooManyRequests mobile app",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "APIGateway 429 TooManyRequests mobile app",
+        "iteration": 1,
+        "refs": [
+          "PM-2026-03#Root-Cause-Analysis"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "CatalogSync"
+        },
+        "output": [],
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "429",
+          "service": "APIGateway"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 49,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 2248.75,
+      "prompt_tokens": 681,
+      "completion_tokens": 122,
+      "total_tokens": 803,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 464
+    },
+    {
+      "step": 50,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 2785.44,
+      "prompt_tokens": 1246,
+      "completion_tokens": 141,
+      "total_tokens": 1387,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 566
+    }
+  ]
+}

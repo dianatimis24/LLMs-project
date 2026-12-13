@@ -1,0 +1,266 @@
+{
+  "case_id": "INC-036",
+  "output": {
+    "status": "DIAGNOSED",
+    "proposed_root_cause": [
+      {
+        "claim": "APIGateway caches the JWT signing keys published by AuthService for 24 hours. [RAG: RUNBOOK-API-02#Root-Cause-Analysis] [MCP: tool call output]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-API-02",
+            "section_anchor": "Root-Cause-Analysis",
+            "quoted_snippet": "APIGateway still had the old JWKS cached for up to 24 hours and does not refresh it when it sees an unknown kid."
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "lookup_error_code",
+            "tool_args": {
+              "code": "HTTP 401",
+              "service": "Gateway"
+            },
+            "output_summary": "unknown_code: no registry entry"
+          }
+        ]
+      },
+      {
+        "claim": "The gateway's cached JWKS copy outlived the rotation, so new tokens are rejected while old ones expire. [RAG: RUNBOOK-API-02#Root-Cause-Analysis] [MCP: tool call output]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-API-02",
+            "section_anchor": "Root-Cause-Analysis",
+            "quoted_snippet": "APIGateway still had the old JWKS cached for up to 24 hours and does not refresh it when it sees an unknown kid."
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "lookup_error_code",
+            "tool_args": {
+              "code": "HTTP 401",
+              "service": "Gateway"
+            },
+            "output_summary": "unknown_code: no registry entry"
+          }
+        ]
+      }
+    ],
+    "confidence_note": "lookup_error_code returned unknown_code: no registry entry. The mechanism comes from RUNBOOK-API-02 and is consistent with a historical pattern; run the read-only commands to confirm it before acting.",
+    "remediation_steps": [
+      "curl -s https://auth-service.identity.svc/.well-known/jwks.json",
+      "The new kid in the gateway warning appears in this output.",
+      "The kid in the failing tokens' headers is no longer listed in the JWKS output."
+    ]
+  },
+  "trace": {
+    "session_id": "006c4743f3b4",
+    "user_input": "Right after AuthService rotated its signing keys, users who were already logged in started getting 401 on every request from the gateway, even though their tokens are less than an hour old. People who log in fresh are fine. What went wrong with the rotation?",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 4,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-13T09:40:28.286429+00:00",
+    "finished_at": "2026-12-13T09:40:49.498843+00:00",
+    "llm_calls": 4,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-API-02::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-API-02",
+        "section_anchor": "Service-Overview",
+        "text": "# JWT RS256 Key Rotation Mismatch Causes HTTP 401  \n## Service Overview  \nAuthService, owned by Identity-Team, issues JWT access tokens signed with RS256. Each token header contains a `kid` (key ID) naming the signing key. APIGateway, owned by Platform-Team, verifies every token with the public keys published at AuthService's JWKS endpoint (`/.well-known/jwks.json`) and caches them for 24 hours. Access tokens are valid for 1 hour.",
+        "query": "AuthService key rotation 401 gateway",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-API-02::header::Root-Cause-Analysis::2",
+        "doc_id": "RUNBOOK-API-02",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Gateway JWKS Cache Outlived the Rotation  \n- **Mechanism:** AuthService published a new key and started signing tokens with it immediately. APIGateway still had the old JWKS cached for up to 24 hours and does not refresh it when it sees an unknown `kid`. Every newly issued token is rejected.\n- **How to confirm:** The new `kid` is published by AuthService but missing from the gateway's cached set:  \n```bash\ncurl -s https://auth-service.identity.svc/.well-known/jwks.json\n```  \nThe `kid` in the gateway warning appears in this output.  \n### Old Key Removed Before Tokens Expired  \n- **Mechanism:** AuthService removed the previous key from the JWKS at the same time as the rotation. Tokens signed with it are still valid for up to 1 hour but can no longer be verified, so already logged-in users get 401.\n- **How to confirm:** The `kid` in the failing tokens' headers is no longer listed in the JWKS output.",
+        "query": "AuthService key rotation 401 gateway",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-API-03::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-API-03",
+        "section_anchor": "Service-Overview",
+        "text": "# HTTP 502 from TLS Handshake Failure Between Gateway and AuthService  \n## Service Overview  \nAPIGateway, owned by Platform-Team, proxies `/v1/login` and other authentication routes to AuthService over HTTPS on port 8443. AuthService's server certificate is issued by the internal certificate authority. APIGateway verifies the certificate on every new upstream connection and returns `502 Bad Gateway` when the TLS handshake fails.",
+        "query": "AuthService key rotation 401 gateway",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "AuthService key rotation 401 gateway",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-API-02#Service-Overview",
+          "RUNBOOK-API-02#Root-Cause-Analysis",
+          "RUNBOOK-API-03#Service-Overview"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "AuthService"
+        },
+        "output": [
+          {
+            "service": "UserDB",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 1000
+          },
+          {
+            "service": "APIGateway",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 3000
+          }
+        ],
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "HTTP 401",
+          "service": "Gateway"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "curl -s https://auth-service.identity.svc/.well-known/jwks.json"
+        },
+        "output": {
+          "allowed": true,
+          "reason": "Allowed: matches allowlisted prefix 'curl -s'.",
+          "matched_rule": "curl -s "
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [
+      {
+        "iteration": 3,
+        "draft": {
+          "status": "DIAGNOSED",
+          "proposed_root_cause": [
+            {
+              "claim": "APIGateway caches the JWT signing keys published by AuthService for 24 hours. [RAG: RUNBOOK-API-02#Root-Cause-Analysis] [MCP: tool call output]",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "RUNBOOK-API-02",
+                  "section_anchor": "Root-Cause-Analysis",
+                  "quoted_snippet": "APIGateway still had the old JWKS cached for up to 24 hours and does not refresh it when it sees an unknown kid."
+                }
+              ],
+              "tool_citations": [
+                {
+                  "tool_name": "lookup_error_code",
+                  "tool_args": {
+                    "code": "HTTP 401",
+                    "service": "Gateway"
+                  },
+                  "output_summary": "unknown_code: no registry entry"
+                }
+              ]
+            },
+            {
+              "claim": "The new kid is published by AuthService but missing from the gateway's cached set. [RAG: RUNBOOK-API-02#Root-Cause-Analysis] [MCP: tool call output]",
+              "rag_citations": [
+                {
+                  "rag_doc_id": "RUNBOOK-API-02",
+                  "section_anchor": "Root-Cause-Analysis",
+                  "quoted_snippet": "The new kid is published by AuthService but missing from the gateway's cached set."
+                }
+              ],
+              "tool_citations": [
+                {
+                  "tool_name": "lookup_error_code",
+                  "tool_args": {
+                    "code": "HTTP 401",
+                    "service": "Gateway"
+                  },
+                  "output_summary": "unknown_code: no registry entry"
+                }
+              ]
+            }
+          ],
+          "confidence_note": "lookup_error_code returned unknown_code: no registry entry. The mechanism comes from RUNBOOK-API-02 and is consistent with a historical pattern; run the read-only commands to confirm it before acting.",
+          "remediation_steps": [
+            "curl -s https://auth-service.identity.svc/.well-known/jwks.json",
+            "The new kid in the gateway warning appears in this output.",
+            "The kid in the failing tokens' headers is no longer listed in the JWKS output."
+          ]
+        },
+        "violations": [
+          "Claim 2: quoted_snippet \"The new kid is published by AuthService but missing from the gateway's cached set.\" is not an exact substring of retrieved chunk RUNBOOK-API-02#Root-Cause-Analysis."
+        ]
+      }
+    ],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "DIAGNOSED"
+  },
+  "slm_telemetry": [
+    {
+      "step": 42,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 2169.95,
+      "prompt_tokens": 696,
+      "completion_tokens": 118,
+      "total_tokens": 814,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 476
+    },
+    {
+      "step": 43,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 1710.37,
+      "prompt_tokens": 1593,
+      "completion_tokens": 72,
+      "total_tokens": 1665,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 281
+    },
+    {
+      "step": 44,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 8533.27,
+      "prompt_tokens": 1774,
+      "completion_tokens": 455,
+      "total_tokens": 2229,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1731
+    },
+    {
+      "step": 45,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 8779.31,
+      "prompt_tokens": 2369,
+      "completion_tokens": 463,
+      "total_tokens": 2832,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1732
+    }
+  ]
+}

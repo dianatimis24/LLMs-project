@@ -1,0 +1,118 @@
+{
+  "case_id": "INC-010",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "search_runbooks found nothing for this error and lookup_error_code returned unknown_code for Neo.TransientError.Transaction.LockClientStopped in GraphAnalyticsService, so no claim can carry both a [RAG] and an [MCP] citation. validate_remediation_command confirms that the recommended command is not allowlisted, which is consistent with INSUFFICIENT_EVIDENCE. Not diagnosing.",
+    "remediation_steps": [
+      "Confirm the failing component and the exact error in the logs of GraphAnalyticsService.",
+      "Escalate to the team that owns GraphAnalyticsService: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "256f960aa19e",
+    "user_input": "2026-11-14T07:50:19.220Z ERROR [GraphAnalyticsService] neo4j.exceptions.TransientError: {code: Neo.TransientError.Transaction.LockClientStopped} Lock clientforsession-8821 stopped due to Cypher graph traversal memory limit.",
+    "model": "rootcause-qwen2.5-7b-ft",
+    "max_iterations": 4,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-13T09:38:21.817592+00:00",
+    "finished_at": "2026-12-13T09:38:30.404204+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [],
+    "searches": [
+      {
+        "query": "GraphAnalyticsService Neo.TransientError.Transaction.LockClientStopped",
+        "iteration": 1,
+        "refs": []
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-14T07:50:19.220Z ERROR [GraphAnalyticsService] neo4j.exceptions.TransientError: {code: Neo.TransientError.Transaction.LockClientStopped} Lock clientforsession-8821 stopped due to Cypher graph traversal memory limit."
+        },
+        "output": {
+          "exception_class": "neo4j.exceptions.TransientError",
+          "service": "GraphAnalyticsService",
+          "failing_file": null,
+          "method": null,
+          "error_code": "Neo.TransientError.Transaction.LockClientStopped"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "Neo.TransientError.Transaction.LockClientStopped",
+          "service": "GraphAnalyticsService"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "gcloud alpha run services describe graph-analyzer --region=us-central1"
+        },
+        "output": {
+          "allowed": false,
+          "reason": "Denied: command does not start with any allowlisted prefix (default deny).",
+          "matched_rule": null
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 11,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 3787.61,
+      "prompt_tokens": 713,
+      "completion_tokens": 201,
+      "total_tokens": 914,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 811
+    },
+    {
+      "step": 12,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 1323.39,
+      "prompt_tokens": 1211,
+      "completion_tokens": 62,
+      "total_tokens": 1273,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 260
+    },
+    {
+      "step": 13,
+      "model": "rootcause-qwen2.5-7b-ft",
+      "latency_ms": 3453.25,
+      "prompt_tokens": 1380,
+      "completion_tokens": 181,
+      "total_tokens": 1561,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 789
+    }
+  ]
+}
