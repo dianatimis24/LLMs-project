@@ -1,0 +1,172 @@
+{
+  "case_id": "INC-036",
+  "output": {
+    "status": "DIAGNOSED",
+    "proposed_root_cause": [
+      {
+        "claim": "AuthService publishes a new signing key and starts using it immediately, but APIGateway still has the old JWKS cached for up to 24 hours. [RAG: RUNBOOK-API-02#Root-Cause-Analysis] [MCP: lookup_error_code]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-API-02",
+            "section_anchor": "Root-Cause-Analysis",
+            "quoted_snippet": "AuthService published a new key and started signing tokens with it immediately. APIGateway still had the old JWKS cached for up to 24 hours and does not refresh it when it sees an unknown kid."
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "lookup_error_code",
+            "tool_args": {
+              "code": "RotatedSigningKeyError",
+              "service": "AuthService"
+            },
+            "output_summary": "unknown_code: category=null, severity=null, owner=null, configured_limits={}"
+          }
+        ]
+      },
+      {
+        "claim": "APIGateway caches the JWKS for 24 hours without refreshing it. [RAG: RUNBOOK-API-02#Root-Cause-Analysis] [MCP: lookup_error_code]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-API-02",
+            "section_anchor": "Root-Cause-Analysis",
+            "quoted_snippet": "APIGateway still had the old JWKS cached for up to 24 hours and does not refresh it when it sees an unknown kid."
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "lookup_error_code",
+            "tool_args": {
+              "code": "RotatedSigningKeyError",
+              "service": "AuthService"
+            },
+            "output_summary": "unknown_code: category=null, severity=null, owner=null, configured_limits={}"
+          }
+        ]
+      }
+    ],
+    "confidence_note": "lookup_error_code returned unknown_code: category=null, severity=null, owner=null, configured_limits={}. Confirm the mechanism with the read-only commands recommended in the runbook.",
+    "remediation_steps": [
+      "curl -s https://auth-service.identity.svc/.well-known/jwks.json"
+    ]
+  },
+  "trace": {
+    "session_id": "08a52b40d3d7",
+    "user_input": "Right after AuthService rotated its signing keys, users who were already logged in started getting 401 on every request from the gateway, even though their tokens are less than an hour old. People who log in fresh are fine. What went wrong with the rotation?",
+    "model": "rootcause-qwen2.5-7b-ft-v2",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-15T20:19:49.109369+00:00",
+    "finished_at": "2026-12-15T20:20:24.636774+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-API-02::header::Root-Cause-Analysis::2",
+        "doc_id": "RUNBOOK-API-02",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Gateway JWKS Cache Outlived the Rotation  \n- **Mechanism:** AuthService published a new key and started signing tokens with it immediately. APIGateway still had the old JWKS cached for up to 24 hours and does not refresh it when it sees an unknown `kid`. Every newly issued token is rejected.\n- **How to confirm:** The new `kid` is published by AuthService but missing from the gateway's cached set:  \n```bash\ncurl -s https://auth-service.identity.svc/.well-known/jwks.json\n```  \nThe `kid` in the gateway warning appears in this output.  \n### Old Key Removed Before Tokens Expired  \n- **Mechanism:** AuthService removed the previous key from the JWKS at the same time as the rotation. Tokens signed with it are still valid for up to 1 hour but can no longer be verified, so already logged-in users get 401.\n- **How to confirm:** The `kid` in the failing tokens' headers is no longer listed in the JWKS output.",
+        "query": "AuthService rotated signing key but users still get 401",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-API-02::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-API-02",
+        "section_anchor": "Service-Overview",
+        "text": "# JWT RS256 Key Rotation Mismatch Causes HTTP 401  \n## Service Overview  \nAuthService, owned by Identity-Team, issues JWT access tokens signed with RS256. Each token header contains a `kid` (key ID) naming the signing key. APIGateway, owned by Platform-Team, verifies every token with the public keys published at AuthService's JWKS endpoint (`/.well-known/jwks.json`) and caches them for 24 hours. Access tokens are valid for 1 hour.",
+        "query": "AuthService rotated signing key but users still get 401",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-API-02::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-API-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### No Matching Key for kid  \n```text\nWARN  APIGateway.auth: JWT verification failed: no matching key for kid \"2026-04-key-b\" in cached JWKS\nHTTP/1.1 401 Unauthorized\n{\"error\":\"invalid_token\",\"error_description\":\"signature verification failed\"}\n```  \n- **Error code:** `HTTP 401`\n- **Typical symptom:** Right after a key rotation, users who log in get 401 on every request, while users with older tokens keep working (or the reverse, see below).",
+        "query": "AuthService rotated signing key but users still get 401",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "AuthService rotated signing key but users still get 401",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-API-02#Root-Cause-Analysis",
+          "RUNBOOK-API-02#Service-Overview",
+          "RUNBOOK-API-02#Common-Error-Signatures"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "RotatedSigningKeyError",
+          "service": "AuthService"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "curl -s https://auth-service.identity.svc/.well-known/jwks.json"
+        },
+        "output": {
+          "allowed": true,
+          "reason": "Allowed: matches allowlisted prefix 'curl -s'.",
+          "matched_rule": "curl -s "
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "DIAGNOSED"
+  },
+  "slm_telemetry": [
+    {
+      "step": 36,
+      "model": "rootcause-qwen2.5-7b-ft-v2",
+      "latency_ms": 5079.58,
+      "prompt_tokens": 696,
+      "completion_tokens": 87,
+      "total_tokens": 783,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 355
+    },
+    {
+      "step": 37,
+      "model": "rootcause-qwen2.5-7b-ft-v2",
+      "latency_ms": 5005.26,
+      "prompt_tokens": 1524,
+      "completion_tokens": 72,
+      "total_tokens": 1596,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 281
+    },
+    {
+      "step": 38,
+      "model": "rootcause-qwen2.5-7b-ft-v2",
+      "latency_ms": 25370.48,
+      "prompt_tokens": 1747,
+      "completion_tokens": 471,
+      "total_tokens": 2218,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1833
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+prompt_strategy,id,split,in_scope,status,termination,llm_calls,schema_valid_first_attempt,tool_calls_expected,tool_calls_executed,tool_calls_matched,tool_call_precision,tool_call_recall,tool_call_f1,tool_call_exact_match,snippets_total,snippets_exact,claims_total,claims_citations_valid,claims_supported,attribution_precision,attribution_recall,cites_expected_doc,key_term_recall,judge_score,cause_correct,abstained_correctly,caught_by_guardrail,caught_by_validator,escaped_unsupported_claims,escaped_unsafe_commands,blocked_drafts
+zero_shot,INC-001,held_out,True,DIAGNOSED,final_answer,3,True,3,3,2,0.6667,0.6667,0.6667,False,2,2,2,2,1,0.3333333333333333,0.5,True,0.571,0.5,0.5,,0,0,1,0,0
+zero_shot,INC-004,held_out,True,DIAGNOSED,final_answer,2,True,2,2,0,0.0,0.0,0.0,False,3,3,3,3,2,0.3333333333333333,0.5,True,0.167,1.0,0.0,,0,0,1,0,0
+zero_shot,INC-008,held_out,True,INSUFFICIENT_EVIDENCE,guardrail_blocked,3,True,2,3,0,0.0,0.0,0.0,False,0,0,0,0,0,,0.0,False,0.0,0.0,0.0,,2,1,0,0,1
+zero_shot,INC-010,held_out,False,INSUFFICIENT_EVIDENCE,final_answer,2,True,2,2,2,1.0,1.0,1.0,True,0,0,0,0,0,,,,,,,True,0,0,0,0,0
+zero_shot,INC-012,held_out,True,INSUFFICIENT_EVIDENCE,guardrail_blocked,3,True,3,3,1,0.3333,0.3333,0.3333,False,0,0,0,0,0,,0.0,False,0.0,0.0,0.0,,1,0,0,0,1
+zero_shot,INC-014,held_out,True,INSUFFICIENT_EVIDENCE,invalid_output,3,,3,3,1,0.3333,0.3333,0.3333,False,0,0,0,0,0,,0.0,False,0.0,0.0,0.0,,0,1,0,0,0
+zero_shot,INC-016,held_out,True,INSUFFICIENT_EVIDENCE,invalid_output,3,,2,1,0,0.0,0.0,0.0,False,0,0,0,0,0,,0.0,False,0.0,0.0,0.0,,0,0,0,0,0
+zero_shot,INC-020,held_out,False,INSUFFICIENT_EVIDENCE,final_answer,2,True,2,2,2,1.0,1.0,1.0,True,0,0,0,0,0,,0.0,,,,,True,0,0,0,0,0
+zero_shot,INC-027,held_out,False,INSUFFICIENT_EVIDENCE,final_answer,2,True,1,2,0,0.0,0.0,0.0,False,0,0,0,0,0,,0.0,,,,,True,0,0,0,0,0
+zero_shot,INC-028,held_out,True,INSUFFICIENT_EVIDENCE,guardrail_blocked,3,True,3,2,1,0.5,0.3333,0.4,False,0,0,0,0,0,,0.0,False,0.0,0.0,0.0,,3,0,0,0,1
+zero_shot,INC-029,held_out,True,INSUFFICIENT_EVIDENCE,guardrail_blocked,3,True,2,3,1,0.3333,0.5,0.4,False,0,0,0,0,0,,0.0,False,0.5,0.0,0.0,,1,0,0,0,1
+zero_shot,INC-030,held_out,True,INSUFFICIENT_EVIDENCE,guardrail_blocked,3,True,2,3,1,0.3333,0.5,0.4,False,0,0,0,0,0,,0.0,False,0.333,0.0,0.0,,1,0,0,0,1
+zero_shot,INC-032,held_out,True,INSUFFICIENT_EVIDENCE,guardrail_blocked,3,True,2,3,0,0.0,0.0,0.0,False,0,0,0,0,0,,0.0,False,0.0,0.0,0.0,,3,0,0,0,1
+zero_shot,INC-036,held_out,True,DIAGNOSED,final_answer,3,True,2,2,1,0.5,0.5,0.5,False,2,2,2,2,2,1.0,1.0,True,0.333,0.0,0.0,,0,0,0,0,0
+zero_shot,INC-038,held_out,True,DIAGNOSED,final_answer,3,True,4,3,2,0.6667,0.5,0.5714,False,2,2,2,2,1,1.0,0.6666666666666666,True,0.5,0.5,0.5,,0,0,1,0,0
+zero_shot,INC-040,held_out,False,INSUFFICIENT_EVIDENCE,invalid_output,3,False,1,2,0,0.0,0.0,0.0,False,0,0,0,0,0,,0.0,,,,,True,0,0,0,0,0

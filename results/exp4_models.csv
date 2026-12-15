@@ -1,0 +1,17 @@
+tier,label,subset,model,prompt_strategy,max_iterations,n_cases,n_in_scope,n_out_of_scope,n_diagnosed,n_abstained,cause_accuracy,cause_accuracy_rubric,cause_accuracy_judge,snippet_fidelity,attribution_precision,attribution_recall,claim_support_rate,abstention_accuracy,false_abstention_rate,guardrail_catch_rate,tool_calling_accuracy,tool_call_precision_micro,tool_call_recall_micro,tool_call_f1_micro,json_schema_validity_rate,avg_llm_calls,avg_latency_sec,median_latency_sec
+commercial,Commercial LLM,all,gemini-3.5-flash-lite,few_shot_strict_json,3,16,12,4,4,12,0.2083,0.25,0.2917,1.0,0.3833,0.1667,0.8,1.0,0.6667,0.75,0.0,0.3714,0.3611,0.3662,1.0,2.875,18.76,16.911
+commercial,Commercial LLM,seen_scenario,gemini-3.5-flash-lite,few_shot_strict_json,3,8,8,0,3,5,0.1875,0.25,0.3125,1.0,0.3444,0.1875,0.75,,0.625,0.6667,0.0,0.4375,0.3684,0.4,1.0,3.0,17.614,16.61
+commercial,Commercial LLM,new_sub_cause,gemini-3.5-flash-lite,few_shot_strict_json,3,4,4,0,1,3,0.25,0.25,0.25,1.0,0.5,0.125,1.0,,0.75,1.0,0.0,0.2727,0.2727,0.2727,1.0,3.0,21.015,20.135
+commercial,Commercial LLM,out_of_scope,gemini-3.5-flash-lite,few_shot_strict_json,3,4,0,4,0,4,,,,,,,,1.0,,,0.0,0.375,0.5,0.4286,1.0,2.5,18.796,16.151
+base_slm,Base SLM,all,qwen2.5:7b-instruct-q4_K_M,few_shot_strict_json,3,16,12,4,1,15,0.0833,0.0833,0.0833,1.0,0.5,0.0417,0.5,1.0,0.9167,0.9565,0.0625,0.3684,0.3889,0.3784,0.9375,2.938,15.455,11.898
+base_slm,Base SLM,seen_scenario,qwen2.5:7b-instruct-q4_K_M,few_shot_strict_json,3,8,8,0,0,8,0.0,0.0,0.0,,,0.0,,,1.0,1.0,0.0,0.2857,0.3158,0.3,0.875,3.0,20.022,14.392
+base_slm,Base SLM,new_sub_cause,qwen2.5:7b-instruct-q4_K_M,few_shot_strict_json,3,4,4,0,1,3,0.25,0.25,0.25,1.0,0.5,0.125,0.5,,0.75,0.8,0.0,0.5556,0.4545,0.5,1.0,2.75,16.033,16.149
+base_slm,Base SLM,out_of_scope,qwen2.5:7b-instruct-q4_K_M,few_shot_strict_json,3,4,0,4,0,4,,,,,,,,1.0,,1.0,0.25,0.375,0.5,0.4286,1.0,3.0,5.744,5.559
+finetuned_slm,Fine-Tuned SLM v2 (1.5-ep bnb-4bit),all,rootcause-qwen2.5-7b-ft-v2,zero_shot,3,16,12,4,4,12,0.0833,0.1667,0.1667,1.0,0.6667,0.2222,0.6667,1.0,0.6667,0.8125,0.125,0.359,0.3889,0.3734,0.9286,2.75,58.989,45.484
+finetuned_slm,Fine-Tuned SLM v2 (1.5-ep bnb-4bit),seen_scenario,rootcause-qwen2.5-7b-ft-v2,zero_shot,3,8,8,0,2,6,0.0625,0.125,0.1875,1.0,0.3333,0.125,0.6,,0.75,0.8182,0.0,0.3,0.3158,0.3077,1.0,2.875,77.661,45.484
+finetuned_slm,Fine-Tuned SLM v2 (1.5-ep bnb-4bit),new_sub_cause,rootcause-qwen2.5-7b-ft-v2,zero_shot,3,4,4,0,2,2,0.125,0.25,0.125,1.0,1.0,0.4167,0.75,,0.5,0.8,0.0,0.3636,0.3636,0.3636,1.0,3.0,52.304,55.945
+finetuned_slm,Fine-Tuned SLM v2 (1.5-ep bnb-4bit),out_of_scope,rootcause-qwen2.5-7b-ft-v2,zero_shot,3,4,0,4,0,4,,,,,,,,1.0,,,0.5,0.5,0.6667,0.5714,0.75,2.25,28.328,24.261
+finetuned_slm_v1,"Fine-Tuned SLM v1 (RC-26, 3-ep GGUF)",all,rootcause-qwen2.5-7b-ft,zero_shot,3,16,12,4,5,11,0.125,0.25,0.125,1.0,0.4667,0.1806,0.0,1.0,0.5833,0.5,0.0625,0.2927,0.3333,0.3117,0.9375,2.688,12.583,13.214
+finetuned_slm_v1,"Fine-Tuned SLM v1 (RC-26, 3-ep GGUF)",seen_scenario,rootcause-qwen2.5-7b-ft,zero_shot,3,8,8,0,3,5,0.0625,0.25,0.0625,1.0,0.2778,0.125,0.0,,0.625,0.3333,0.0,0.2273,0.2632,0.2439,0.875,2.875,13.392,13.82
+finetuned_slm_v1,"Fine-Tuned SLM v1 (RC-26, 3-ep GGUF)",new_sub_cause,rootcause-qwen2.5-7b-ft,zero_shot,3,4,4,0,2,2,0.25,0.25,0.25,1.0,0.75,0.2917,0.0,,0.5,0.6364,0.0,0.25,0.2727,0.2609,1.0,3.0,17.351,17.414
+finetuned_slm_v1,"Fine-Tuned SLM v1 (RC-26, 3-ep GGUF)",out_of_scope,rootcause-qwen2.5-7b-ft,zero_shot,3,4,0,4,0,4,,,,,,,,1.0,,,0.25,0.5714,0.6667,0.6154,1.0,2.0,6.198,6.236
