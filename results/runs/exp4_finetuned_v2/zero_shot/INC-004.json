@@ -1,0 +1,177 @@
+{
+  "case_id": "INC-004",
+  "output": {
+    "status": "DIAGNOSED",
+    "proposed_root_cause": [
+      {
+        "claim": "DeadlockDetected is a known error for OrderService [RAG: RUNBOOK-PG-02#Common-Error-Signatures] [MCP: lookup_error_code]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-PG-02",
+            "section_anchor": "Common-Error-Signatures",
+            "quoted_snippet": "psycopg2.errors.DeadlockDetected: deadlock detected"
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "lookup_error_code",
+            "tool_args": {
+              "code": "DeadlockDetected",
+              "service": "OrderService"
+            },
+            "output_summary": "unknown_code: category, severity and owner are missing; there are no configured limits for this error."
+          }
+        ]
+      },
+      {
+        "claim": "High concurrency on a small set of popular SKUs triggers inconsistent lock ordering across transactions [RAG: RUNBOOK-PG-02#Root-Cause-Analysis] [MCP: lookup_error_code]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-PG-02",
+            "section_anchor": "Root-Cause-Analysis",
+            "quoted_snippet": "Two concurrent orders containing the same SKUs in a different order lock the rows in opposite sequence (A then B, and B then A)."
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "lookup_error_code",
+            "tool_args": {
+              "code": "DeadlockDetected",
+              "service": "OrderService"
+            },
+            "output_summary": "unknown_code: category, severity and owner are missing; there are no configured limits for this error."
+          }
+        ]
+      },
+      {
+        "claim": "Missing retry for retryable errors causes the 500 responses [RAG: RUNBOOK-PG-02#Root-Cause-Analysis] [MCP: lookup_error_code]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-PG-02",
+            "section_anchor": "Root-Cause-Analysis",
+            "quoted_snippet": "OrderService treats it as a fatal error and returns HTTP 500 instead of retrying."
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "lookup_error_code",
+            "tool_args": {
+              "code": "DeadlockDetected",
+              "service": "OrderService"
+            },
+            "output_summary": "unknown_code: category, severity and owner are missing; there are no configured limits for this error."
+          }
+        ]
+      }
+    ],
+    "confidence_note": "lookup_error_code returned unknown_code for DeadlockDetected in OrderService. Confirm the root-cause mechanism with the read-only commands recommended in RUNBOOK-PG-02 and do not act on this diagnosis until the registry entry is updated.",
+    "remediation_steps": [
+      "SELECT datname, deadlocks FROM pg_stat_database WHERE datname = 'orders'",
+      "SELECT * FROM inventory_reservations LIMIT 1;",
+      "SELECT * FROM order_items LIMIT 1;",
+      "SELECT * FROM orders LIMIT 1;",
+      "SELECT * FROM reservations LIMIT 1;"
+    ]
+  },
+  "trace": {
+    "session_id": "1fdab26d3340",
+    "user_input": "During flash sales on popular products, a small percentage of multi-item orders in OrderService fail with HTTP 500 and psycopg2.errors.DeadlockDetected (SQLSTATE 40P01) on inventory_reservations. Why is this happening and how should we fix it?",
+    "model": "rootcause-qwen2.5-7b-ft-v2",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-15T20:07:14.809682+00:00",
+    "finished_at": "2026-12-15T20:07:59.687988+00:00",
+    "llm_calls": 2,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-PG-02::header::Root-Cause-Analysis::2",
+        "doc_id": "RUNBOOK-PG-02",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Inconsistent Lock Ordering Across Transactions  \n- **Mechanism:** The reservation code updates SKUs in the order they appear in the customer's cart. Two concurrent orders containing the same SKUs in a different order lock the rows in opposite sequence (A then B, and B then A). Each transaction waits for the other, and PostgreSQL aborts one of them.\n- **Trigger conditions:** High concurrency on a small set of popular SKUs, typically flash sales.\n- **How to confirm:** The PostgreSQL server log shows both statements involved in each deadlock. The database-wide deadlock counter also increases during the incident:  \n```sql\nSELECT datname, deadlocks\nFROM pg_stat_database\nWHERE datname = 'orders';\n```  \n### Missing Retry for Retryable Errors  \n- **Mechanism:** `40P01` is a transient error: retrying the aborted transaction usually succeeds. OrderService treats it as a fatal error and returns HTTP 500 instead of retrying.\n- **How to confirm:** Application logs show the `DeadlockDetected` exception propagating to the request handler with no retry attempt.",
+        "query": "OrderService fails with DeadlockDetected during flash sales",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-PG-02::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-PG-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Deadlock Detected While Updating Reservations  \n```text\npsycopg2.errors.DeadlockDetected: deadlock detected\nDETAIL:  Process 18342 waits for ShareLock on transaction 99127; blocked by process 18355.\nProcess 18355 waits for ShareLock on transaction 99126; blocked by process 18342.\nHINT:  See server log for query details.\nCONTEXT:  while updating tuple (12,7) in relation \"inventory_reservations\"\nSQLSTATE 40P01\nat OrderService.inventory.reserve_items()\n```  \n- **Error code:** `40P01` (`deadlock_detected`)\n- **Exception class:** `psycopg2.errors.DeadlockDetected`\n- **Typical symptom:** A small percentage of multi-item orders fail with a 500 error, mostly during flash sales on popular products.",
+        "query": "OrderService fails with DeadlockDetected during flash sales",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "OrderService fails with DeadlockDetected during flash sales",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-PG-02#Root-Cause-Analysis",
+          "RUNBOOK-PG-02#Common-Error-Signatures"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "During flash sales on popular products, a small percentage of multi-item orders in OrderService fail with HTTP 500 and psycopg2.errors.DeadlockDetected (SQLSTATE 40P01) on inventory_reservations. Why is this happening and how should we fix it?"
+        },
+        "output": {
+          "exception_class": "psycopg2.errors.DeadlockDetected",
+          "service": "OrderService",
+          "failing_file": null,
+          "method": null,
+          "error_code": "40P01"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "DeadlockDetected",
+          "service": "OrderService"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "DIAGNOSED"
+  },
+  "slm_telemetry": [
+    {
+      "step": 4,
+      "model": "rootcause-qwen2.5-7b-ft-v2",
+      "latency_ms": 8440.07,
+      "prompt_tokens": 702,
+      "completion_tokens": 179,
+      "total_tokens": 881,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 730
+    },
+    {
+      "step": 5,
+      "model": "rootcause-qwen2.5-7b-ft-v2",
+      "latency_ms": 36369.71,
+      "prompt_tokens": 3547,
+      "completion_tokens": 732,
+      "total_tokens": 4279,
+      "json_parse_failures": 1,
+      "retries_used": 1,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 2560
+    }
+  ]
+}

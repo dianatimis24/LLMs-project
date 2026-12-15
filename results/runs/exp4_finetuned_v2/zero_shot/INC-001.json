@@ -1,0 +1,191 @@
+{
+  "case_id": "INC-001",
+  "output": {
+    "status": "DIAGNOSED",
+    "proposed_root_cause": [
+      {
+        "claim": "OrderService uses a connection pool with max_connections=100, reserving 3 out of 100 for superuser connections. [RAG: RUNBOOK-PG-01#Service-Overview] [MCP: lookup_error_code]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-PG-01",
+            "section_anchor": "Service-Overview",
+            "quoted_snippet": "OrderService handles order creation and payment confirmation for the checkout flow. It writes to the OrdersDB PostgreSQL primary, owned by Checkout-DB-Team."
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "lookup_error_code",
+            "tool_args": {
+              "code": "53300",
+              "service": "OrderService"
+            },
+            "output_summary": "found: category Database Capacity, severity SEV-2, owner Checkout-DB-Team, max_connections_limit=100, superuser_reserved_connections=3"
+          }
+        ]
+      },
+      {
+        "claim": "TooManyConnections errors occur when all application connections are in use. [RAG: RUNBOOK-PG-01#Common-Error-Signatures] [MCP: lookup_error_code]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-PG-01",
+            "section_anchor": "Common-Error-Signatures",
+            "quoted_snippet": "psycopg2.OperationalError: connection to server at \"orders-db.checkout.svc\" (10.2.4.11), port 5432 failed:"
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "lookup_error_code",
+            "tool_args": {
+              "code": "53300",
+              "service": "OrderService"
+            },
+            "output_summary": "found: category Database Capacity, severity SEV-2, owner Checkout-DB-Team, max_connections_limit=100, superuser_reserved_connections=3"
+          }
+        ]
+      }
+    ],
+    "confidence_note": "Verified by tool output: lookup_error_code returned found: category Database Capacity, severity SEV-2, owner Checkout-DB-Team, max_connections_limit=100, superuser_reserved_connections=3. The mechanism comes from RUNBOOK-PG-01 and RUNBOOK-PG-02; there are no live metrics, so confirm it with the read-only commands recommended in the runbook.",
+    "remediation_steps": [
+      "SELECT datname, deadlocks FROM pg_stat_database WHERE datname = 'orders';",
+      "SELECT datname, deadlocks FROM pg_stat_database WHERE datname = 'orders';"
+    ]
+  },
+  "trace": {
+    "session_id": "919f4f9952b0",
+    "user_input": "psycopg2.OperationalError: connection to server at \"orders-db.checkout.svc\" (10.2.4.11), port 5432 failed:\nFATAL:  remaining connection slots are reserved for non-replication superuser connections\nSQLSTATE 53300\n    at OrderService.db.connect()",
+    "model": "rootcause-qwen2.5-7b-ft-v2",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-15T20:06:31.059690+00:00",
+    "finished_at": "2026-12-15T20:07:14.804831+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-PG-01::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-PG-01",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Connection Slots Exhausted  \n```text\npsycopg2.OperationalError: connection to server at \"orders-db.checkout.svc\" (10.2.4.11), port 5432 failed:\nFATAL:  remaining connection slots are reserved for non-replication superuser connections\nSQLSTATE 53300\nat OrderService.db.connect()\n```  \n- **Error code:** `53300` (`too_many_connections`)\n- **Exception class:** `psycopg2.OperationalError`\n- **Typical symptom:** `POST /orders` starts failing or hanging during traffic peaks, while CPU on `OrdersDB` stays normal.",
+        "query": "OrderService database connection refused by PostgreSQL FATAL 53300",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-PG-01::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-PG-01",
+        "section_anchor": "Service-Overview",
+        "text": "# PostgreSQL Connection Pool Exhaustion in OrderService  \n## Service Overview  \nOrderService handles order creation and payment confirmation for the checkout flow. It writes to the `OrdersDB` PostgreSQL primary, owned by Checkout-DB-Team. Order jobs run in async workers (`order-worker`) that open one database session per job. `OrdersDB` is configured with `max_connections = 100`, of which 3 are reserved for superuser connections, so applications can use at most 97.",
+        "query": "OrderService database connection refused by PostgreSQL FATAL 53300",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-PG-02::header::Root-Cause-Analysis::2",
+        "doc_id": "RUNBOOK-PG-02",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Inconsistent Lock Ordering Across Transactions  \n- **Mechanism:** The reservation code updates SKUs in the order they appear in the customer's cart. Two concurrent orders containing the same SKUs in a different order lock the rows in opposite sequence (A then B, and B then A). Each transaction waits for the other, and PostgreSQL aborts one of them.\n- **Trigger conditions:** High concurrency on a small set of popular SKUs, typically flash sales.\n- **How to confirm:** The PostgreSQL server log shows both statements involved in each deadlock. The database-wide deadlock counter also increases during the incident:  \n```sql\nSELECT datname, deadlocks\nFROM pg_stat_database\nWHERE datname = 'orders';\n```  \n### Missing Retry for Retryable Errors  \n- **Mechanism:** `40P01` is a transient error: retrying the aborted transaction usually succeeds. OrderService treats it as a fatal error and returns HTTP 500 instead of retrying.\n- **How to confirm:** Application logs show the `DeadlockDetected` exception propagating to the request handler with no retry attempt.",
+        "query": "OrderService database connection refused by PostgreSQL FATAL 53300",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "OrderService database connection refused by PostgreSQL FATAL 53300",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-PG-01#Common-Error-Signatures",
+          "RUNBOOK-PG-01#Service-Overview",
+          "RUNBOOK-PG-02#Root-Cause-Analysis"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "psycopg2.OperationalError: connection to server at \"orders-db.checkout.svc\" (10.2.4.11), port 5432 failed:\nFATAL:  remaining connection slots are reserved for non-replication superuser connections\nSQLSTATE 53300\n    at OrderService.db.connect()"
+        },
+        "output": {
+          "exception_class": "psycopg2.OperationalError",
+          "service": "OrderService",
+          "failing_file": "OrderService.db",
+          "method": "connect",
+          "error_code": "53300"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "53300",
+          "service": "OrderService"
+        },
+        "output": {
+          "status": "found",
+          "category": "Database Capacity",
+          "severity": "SEV-2",
+          "owner": "Checkout-DB-Team",
+          "configured_limits": {
+            "max_connections_limit": 100,
+            "superuser_reserved_connections": 3
+          }
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "SELECT datname, deadlocks FROM pg_stat_database WHERE datname = 'orders';"
+        },
+        "output": {
+          "allowed": true,
+          "reason": "Allowed: matches allowlisted prefix 'SELECT'.",
+          "matched_rule": "SELECT "
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "DIAGNOSED"
+  },
+  "slm_telemetry": [
+    {
+      "step": 1,
+      "model": "rootcause-qwen2.5-7b-ft-v2",
+      "latency_ms": 10305.29,
+      "prompt_tokens": 716,
+      "completion_tokens": 202,
+      "total_tokens": 918,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 719
+    },
+    {
+      "step": 2,
+      "model": "rootcause-qwen2.5-7b-ft-v2",
+      "latency_ms": 4693.19,
+      "prompt_tokens": 1877,
+      "completion_tokens": 72,
+      "total_tokens": 1949,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 301
+    },
+    {
+      "step": 3,
+      "model": "rootcause-qwen2.5-7b-ft-v2",
+      "latency_ms": 27145.58,
+      "prompt_tokens": 2096,
+      "completion_tokens": 574,
+      "total_tokens": 2670,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 2108
+    }
+  ]
+}

@@ -1,0 +1,154 @@
+{
+  "case_id": "INC-014",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "INSUFFICIENT_EVIDENCE: model reply rejected: reply needs either a non-empty \"actions\" list or a \"final\" object. Evidence gathered: 3 retrieved chunk(s), 3 tool call(s), 3/3 iterations used.",
+    "remediation_steps": [
+      "Confirm the failing service and the exact error code in the raw log and in that service's own logs.",
+      "Check recent deploys, configuration changes and scale events for the affected service.",
+      "Escalate to the team that owns the affected service: no runbook or registry entry covers this failure."
+    ]
+  },
+  "trace": {
+    "session_id": "7089956d2785",
+    "user_input": "2026-11-14T12:00:00.418Z ERROR [CatalogService] [http-nio-8080-exec-41] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:00:00.421Z ERROR [CatalogService] [http-nio-8080-exec-17] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:00:00.425Z ERROR [CatalogService] [http-nio-8080-exec-88] cache error REDIS_TIMEOUT key=catalog:category:phones:page:1, falling back to database\n2026-11-14T12:00:30.902Z ERROR [CatalogService] [http-nio-8080-exec-17] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014\n    at CatalogService.search.products_by_filter()\n2026-11-14T12:05:00.377Z ERROR [CatalogService] [http-nio-8080-exec-03] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:05:30.611Z ERROR [CatalogService] [http-nio-8080-exec-56] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014",
+    "model": "rootcause-qwen2.5-7b-ft-v2",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-15T20:09:45.804112+00:00",
+    "finished_at": "2026-12-15T20:10:47.077628+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-PG-03::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-PG-03",
+        "section_anchor": "Service-Overview",
+        "text": "# PostgreSQL Statement Timeout in CatalogService Search  \n## Service Overview  \nCatalogService serves product listings and search filters from the `CatalogDB` PostgreSQL database, owned by Catalog-Team. The application role has `statement_timeout = 30s`: any query running longer is cancelled by PostgreSQL. The `products` table holds about 8 million rows.",
+        "query": "CatalogService RedisTimeout falling back to database QueryCanceled PostgreSQL",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-CACHE-02::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-CACHE-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Timeout Reading from Redis Socket  \n```text\nredis.exceptions.TimeoutError: Timeout reading from socket\nat CatalogService.cache.get_category_page()\nERROR CatalogService: cache error REDIS_TIMEOUT, falling back to database\n```  \n- **Error code:** `REDIS_TIMEOUT` (logged by CatalogService on Redis timeouts)\n- **Exception class:** `redis.exceptions.TimeoutError`\n- **Typical symptom:** Every 5 minutes, latency on category pages spikes and `CatalogDB` CPU jumps to 100%, followed by `SQLSTATE 57014` statement timeouts.",
+        "query": "CatalogService RedisTimeout falling back to database QueryCanceled PostgreSQL",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-PG-03::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-PG-03",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Query Canceled Due to Statement Timeout  \n```text\npsycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014\nat CatalogService.search.products_by_filter()\n```  \n- **Error code:** `57014` (`query_canceled`)\n- **Exception class:** `psycopg2.errors.QueryCanceled`\n- **Typical symptom:** Search and category pages return HTTP 504 after about 30 seconds. Simple product pages still work.",
+        "query": "CatalogService RedisTimeout falling back to database QueryCanceled PostgreSQL",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "CatalogService RedisTimeout falling back to database QueryCanceled PostgreSQL",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-PG-03#Service-Overview",
+          "RUNBOOK-CACHE-02#Common-Error-Signatures",
+          "RUNBOOK-PG-03#Common-Error-Signatures"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-14T12:00:00.418Z ERROR [CatalogService] [http-nio-8080-exec-41] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:00:00.421Z ERROR [CatalogService] [http-nio-8080-exec-17] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:00:00.425Z ERROR [CatalogService] [http-nio-8080-exec-88] cache error REDIS_TIMEOUT key=catalog:category:phones:page:1, falling back to database\n2026-11-14T12:00:30.902Z ERROR [CatalogService] [http-nio-8080-exec-17] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014\n    at CatalogService.search.products_by_filter()\n2026-11-14T12:05:00.377Z ERROR [CatalogService] [http-nio-8080-exec-03] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:05:30.611Z ERROR [CatalogService] [http-nio-8080-exec-56] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014"
+        },
+        "output": {
+          "exception_class": "psycopg2.errors.QueryCanceled",
+          "service": "CatalogService",
+          "failing_file": "CatalogService.search",
+          "method": "products_by_filter",
+          "error_code": "57014"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "QueryCanceled",
+          "service": "CatalogService"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "pg_ctlcluster 12 main restart"
+        },
+        "output": {
+          "allowed": false,
+          "reason": "Denied: command does not start with any allowlisted prefix (default deny).",
+          "matched_rule": null
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [
+      {
+        "iteration": 3,
+        "reason": "reply needs either a non-empty \"actions\" list or a \"final\" object",
+        "action": "{\"rag_doc_id\": \"RUNBOOK-CACHE-02\", \"section_anchor\": \"Common-Error-Signatures\", \"quoted_snippet\": \"- **Typical symptom:** Every 5 minutes, latency on category pages spikes and `CatalogDB` CPU jumps to 100%, followed by `SQLSTATE 57014` statement timeouts.\"}"
+      }
+    ],
+    "termination": "invalid_output",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  },
+  "slm_telemetry": [
+    {
+      "step": 14,
+      "model": "rootcause-qwen2.5-7b-ft-v2",
+      "latency_ms": 26017.12,
+      "prompt_tokens": 1044,
+      "completion_tokens": 520,
+      "total_tokens": 1564,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1556
+    },
+    {
+      "step": 15,
+      "model": "rootcause-qwen2.5-7b-ft-v2",
+      "latency_ms": 5245.09,
+      "prompt_tokens": 2634,
+      "completion_tokens": 54,
+      "total_tokens": 2688,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 213
+    },
+    {
+      "step": 16,
+      "model": "rootcause-qwen2.5-7b-ft-v2",
+      "latency_ms": 29914.13,
+      "prompt_tokens": 2830,
+      "completion_tokens": 537,
+      "total_tokens": 3367,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "fallback_json",
+      "raw_reply_chars": 2121
+    }
+  ]
+}

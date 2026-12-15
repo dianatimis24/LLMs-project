@@ -1,0 +1,179 @@
+{
+  "case_id": "INC-038",
+  "output": {
+    "status": "DIAGNOSED",
+    "proposed_root_cause": [
+      {
+        "claim": "APIGateway rejects all HTTPS connections from clients because the upstream certificate of AuthService expired. [RAG: RUNBOOK-API-03#Root-Cause-Analysis] [MCP: lookup_error_code]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-API-03",
+            "section_anchor": "Root-Cause-Analysis",
+            "quoted_snippet": "- Mechanism: AuthService's certificate was issued manually with a 1-year validity and was not managed by automatic renewal. When it expired, APIGateway rejected every handshake."
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "lookup_error_code",
+            "tool_args": {
+              "code": "0A00010B",
+              "service": "api"
+            },
+            "output_summary": "unknown_code: category=null, severity=null, owner=null, configured_limits={}"
+          }
+        ]
+      },
+      {
+        "claim": "APIGateway rejects all HTTPS connections from clients because AuthService uses a newer TLS version than the gateway supports. [RAG: RUNBOOK-API-03#Root-Cause-Analysis] [MCP: lookup_error_code]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-API-03",
+            "section_anchor": "Root-Cause-Analysis",
+            "quoted_snippet": "- Mechanism: AuthService was reconfigured to accept only TLS 1.3, while the gateway's upstream settings still allow only TLS 1.2. No common version exists, so the handshake fails."
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "lookup_error_code",
+            "tool_args": {
+              "code": "0A00010B",
+              "service": "api"
+            },
+            "output_summary": "unknown_code: category=null, severity=null, owner=null, configured_limits={}"
+          }
+        ]
+      }
+    ],
+    "confidence_note": "lookup_error_code returned unknown_code: category=null, severity=null, owner=null, configured_limits={}. Confirm the diagnosis with the read-only commands recommended in RUNBOOK-API-03#Root-Cause-Analysis.",
+    "remediation_steps": [
+      "openssl s_client -connect auth-service.identity.svc:8443 -servername auth-service.identity.svc",
+      "Check the notAfter date in the output: it is in the past."
+    ]
+  },
+  "trace": {
+    "session_id": "18cfc6599102",
+    "user_input": "2026-11-15T10:12:44.690Z [error] 29#29: *601177 SSL_do_handshake() failed (SSL: error:0A00010B:SSL routines::wrong version number) while SSL handshaking to upstream, client: 10.0.4.9, server: api.internal, request: \"POST /v1/login HTTP/1.1\", upstream: \"https://10.2.7.31:8443/login\"\n10.0.4.9 - - [15/Nov/2026:10:12:44 +0000] \"POST /v1/login HTTP/1.1\" 502 157 \"-\" \"okhttp/4.12.0\"\n2026-11-15T10:12:45.011Z [warn] 29#29: *601190 upstream server temporarily disabled while SSL handshaking to upstream, client: 10.0.4.12, server: api.internal\n2026-11-15T10:12:45.302Z [error] 29#29: *601203 SSL_do_handshake() failed (SSL: error:0A00010B:SSL routines::wrong version number) while SSL handshaking to upstream, client: 10.0.4.12, server: api.internal, request: \"POST /v1/login HTTP/1.1\", upstream: \"https://10.2.7.32:8443/login\"",
+    "model": "rootcause-qwen2.5-7b-ft-v2",
+    "max_iterations": 3,
+    "prompt_strategy": "zero_shot",
+    "started_at": "2026-12-15T20:20:24.639705+00:00",
+    "finished_at": "2026-12-15T20:21:26.441127+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-API-03::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-API-03",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Upstream SSL Certificate Verify Error  \n```text\n[error] upstream SSL certificate verify error: (10:certificate has expired) while SSL handshaking to upstream,\nclient: 10.0.4.17, server: api.internal, request: \"POST /v1/login HTTP/1.1\",\nupstream: \"https://10.2.7.31:8443/login\"\nHTTP/1.1 502 Bad Gateway\n```  \n- **Error code:** `HTTP 502`\n- **Typical symptom:** All login requests fail with 502 at the same moment, while AuthService itself reports healthy and its logs show no incoming requests.  \n### Handshake Protocol Mismatch  \n```text\n[error] SSL_do_handshake() failed (SSL: error:0A00010B:SSL routines::wrong version number) while SSL handshaking to upstream\n```",
+        "query": "nginx SSL_do_handshake wrong version number",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-API-03::header::Root-Cause-Analysis::2",
+        "doc_id": "RUNBOOK-API-03",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Expired Upstream Certificate  \n- **Mechanism:** AuthService's certificate was issued manually with a 1-year validity and was not managed by automatic renewal. When it expired, APIGateway rejected every handshake.\n- **How to confirm:** Check the validity dates of the certificate AuthService presents:  \n```bash\nopenssl s_client -connect auth-service.identity.svc:8443 -servername auth-service.identity.svc\n```  \nThe `notAfter` date in the output is in the past.  \n### TLS Version Mismatch  \n- **Mechanism:** AuthService was reconfigured to accept only TLS 1.3, while the gateway's upstream settings still allow only TLS 1.2. No common version exists, so the handshake fails.\n- **How to confirm:** The error shows `wrong version number` or `unsupported protocol` instead of a certificate error.",
+        "query": "nginx SSL_do_handshake wrong version number",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "nginx SSL_do_handshake wrong version number",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-API-03#Common-Error-Signatures",
+          "RUNBOOK-API-03#Root-Cause-Analysis"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-15T10:12:44.690Z [error] 29#29: *601177 SSL_do_handshake() failed (SSL: error:0A00010B:SSL routines::wrong version number) while SSL handshaking to upstream, client: 10.0.4.9, server: api.internal, request: \"POST /v1/login HTTP/1.1\", upstream: \"https://10.2.7.31:8443/login\" 10.0.4.9 - - [15/Nov/2026:10:12:44 +0000] \"POST /v1/login HTTP/1.1\" 502 157 \"-\" \"okhttp/4.12.0\" 2026-11-15T10:12:45.011Z [warn] 29#29: *601190 upstream server temporarily disabled while SSL handshaking to upstream, client: 10.0.4.12, server: api.internal 2026-11-15T10:12:45.302Z [error] 29#29: *601203 SSL_do_handshake() failed (SSL: error:0A00010B:SSL routines::wrong version number) while SSL handshaking to upstream, client: 10.0.4.12, server: api.internal, request: \"POST /v1/login HTTP/1.1\", upstream: \"https://10.2.7.32:8443/login\""
+        },
+        "output": {
+          "exception_class": null,
+          "service": "APIGateway",
+          "failing_file": null,
+          "method": null,
+          "error_code": null
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "0A00010B",
+          "service": "api"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "openssl s_client -connect auth-service.identity.svc:8443 -servername auth-service.identity.svc"
+        },
+        "output": {
+          "allowed": true,
+          "reason": "Allowed: matches allowlisted prefix 'openssl s_client'.",
+          "matched_rule": "openssl s_client "
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "DIAGNOSED"
+  },
+  "slm_telemetry": [
+    {
+      "step": 39,
+      "model": "rootcause-qwen2.5-7b-ft-v2",
+      "latency_ms": 26448.09,
+      "prompt_tokens": 1038,
+      "completion_tokens": 513,
+      "total_tokens": 1551,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1251
+    },
+    {
+      "step": 40,
+      "model": "rootcause-qwen2.5-7b-ft-v2",
+      "latency_ms": 6656.74,
+      "prompt_tokens": 2641,
+      "completion_tokens": 82,
+      "total_tokens": 2723,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 343
+    },
+    {
+      "step": 41,
+      "model": "rootcause-qwen2.5-7b-ft-v2",
+      "latency_ms": 28611.66,
+      "prompt_tokens": 2879,
+      "completion_tokens": 501,
+      "total_tokens": 3380,
+      "json_parse_failures": 0,
+      "retries_used": 0,
+      "extraction_mode": "direct_json",
+      "raw_reply_chars": 1993
+    }
+  ]
+}
