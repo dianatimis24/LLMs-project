@@ -1,0 +1,67 @@
+{
+  "case_id": "INC-010",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "search_runbooks returned no relevant documentation chunks and lookup_error_code returned unknown_code for Neo.TransientError.Transaction.LockClientStopped in GraphAnalyticsService, so no claims can be supported by both [RAG] and [MCP] citations.",
+    "remediation_steps": [
+      "Check the Neo4j transaction logs and memory configurations for GraphAnalyticsService to investigate the Cypher graph traversal memory limit.",
+      "Escalate to the database and GraphAnalyticsService teams to review query memory allocation and locking behavior."
+    ]
+  },
+  "trace": {
+    "session_id": "ec3341603358",
+    "user_input": "2026-11-14T07:50:19.220Z ERROR [GraphAnalyticsService] neo4j.exceptions.TransientError: {code: Neo.TransientError.Transaction.LockClientStopped} Lock clientforsession-8821 stopped due to Cypher graph traversal memory limit.",
+    "model": "gemini-3.5-flash-lite",
+    "max_iterations": 3,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-16T09:03:58.412162+00:00",
+    "finished_at": "2026-12-16T09:04:07.988252+00:00",
+    "llm_calls": 2,
+    "retrieved_chunks": [],
+    "searches": [
+      {
+        "query": "GraphAnalyticsService neo4j.exceptions.TransientError Neo.TransientError.Transaction.LockClientStopped Lock client stopped due to Cypher graph traversal memory limit",
+        "iteration": 1,
+        "refs": []
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-14T07:50:19.220Z ERROR [GraphAnalyticsService] neo4j.exceptions.TransientError: {code: Neo.TransientError.Transaction.LockClientStopped} Lock clientforsession-8821 stopped due to Cypher graph traversal memory limit."
+        },
+        "output": {
+          "exception_class": "neo4j.exceptions.TransientError",
+          "service": "GraphAnalyticsService",
+          "failing_file": null,
+          "method": null,
+          "error_code": "Neo.TransientError.Transaction.LockClientStopped"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "Neo.TransientError.Transaction.LockClientStopped",
+          "service": "GraphAnalyticsService"
+        },
+        "output": {
+          "status": "unknown_code",
+          "category": null,
+          "severity": null,
+          "owner": null,
+          "configured_limits": {}
+        },
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  }
+}

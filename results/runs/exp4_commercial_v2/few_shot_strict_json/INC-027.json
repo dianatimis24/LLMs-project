@@ -1,0 +1,58 @@
+{
+  "case_id": "INC-027",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "search_runbooks returned no matching documentation for the CDN 403 AccessDenied symptom, so no claim can be supported by both a [RAG] and an [MCP] citation.",
+    "remediation_steps": [
+      "Review the image CDN access logs and configuration to verify the source of the 403 AccessDenied responses.",
+      "Check the ObjectStorage service integration and permissions used by ImageService."
+    ]
+  },
+  "trace": {
+    "session_id": "40039fe1e25d",
+    "user_input": "Product images on the category pages return 403 AccessDenied from the image CDN since about 09:00 UTC. The bucket policy was not changed and the origin files are still there.",
+    "model": "gemini-3.5-flash-lite",
+    "max_iterations": 3,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-16T09:05:02.389925+00:00",
+    "finished_at": "2026-12-16T09:05:13.611053+00:00",
+    "llm_calls": 2,
+    "retrieved_chunks": [],
+    "searches": [
+      {
+        "query": "CDN 403 AccessDenied product images bucket policy origin",
+        "iteration": 1,
+        "refs": []
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "ImageService"
+        },
+        "output": [
+          {
+            "service": "ObjectStorage",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 10000
+          },
+          {
+            "service": "APIGateway",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 10000
+          }
+        ],
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  }
+}

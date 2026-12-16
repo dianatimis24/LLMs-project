@@ -1,0 +1,169 @@
+{
+  "case_id": "INC-014",
+  "output": {
+    "status": "DIAGNOSED",
+    "proposed_root_cause": [
+      {
+        "claim": "CatalogService experiences cache errors with REDIS_TIMEOUT every 5 minutes when reading from Redis, falling back to the database. [RAG: RUNBOOK-CACHE-02#Common-Error-Signatures] [MCP: lookup_error_code]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-CACHE-02",
+            "section_anchor": "Common-Error-Signatures",
+            "quoted_snippet": "ERROR CatalogService: cache error REDIS_TIMEOUT, falling back to database"
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "lookup_error_code",
+            "tool_args": {
+              "code": "REDIS_TIMEOUT",
+              "service": "CatalogService"
+            },
+            "output_summary": "found: category Cache Latency, severity SEV-3, owner Catalog-Team, socket_timeout_ms=200, cache_ttl_seconds=300"
+          }
+        ]
+      },
+      {
+        "claim": "The fallback to the database under high load causes CatalogDB CPU usage to spike, resulting in psycopg2.errors.QueryCanceled exceptions and SQLSTATE 57014 statement timeouts after 30000 ms. [RAG: RUNBOOK-PG-03#Common-Error-Signatures] [MCP: parse_stack_trace]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-PG-03",
+            "section_anchor": "Common-Error-Signatures",
+            "quoted_snippet": "psycopg2.errors.QueryCanceled: canceling statement due to statement timeout"
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "parse_stack_trace",
+            "tool_args": {
+              "raw_log": "2026-11-14T12:00:30.902Z ERROR [CatalogService] [http-nio-8080-exec-17] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014\n    at CatalogService.search.products_by_filter()"
+            },
+            "output_summary": "service CatalogService, method products_by_filter, exception psycopg2.errors.QueryCanceled, error_code 57014"
+          }
+        ]
+      }
+    ],
+    "confidence_note": "Verified by tool output: REDIS_TIMEOUT and SQLSTATE 57014 error codes for CatalogService, along with configured socket timeout of 200 ms and statement timeout of 30000 ms. Historical pattern from runbooks explains the periodic 5-minute recurrence.",
+    "remediation_steps": [
+      "EXPLAIN SELECT id, name, price FROM products WHERE category_id = 42 ORDER BY price LIMIT 50;"
+    ]
+  },
+  "trace": {
+    "session_id": "381c53719f40",
+    "user_input": "2026-11-14T12:00:00.418Z ERROR [CatalogService] [http-nio-8080-exec-41] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:00:00.421Z ERROR [CatalogService] [http-nio-8080-exec-17] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:00:00.425Z ERROR [CatalogService] [http-nio-8080-exec-88] cache error REDIS_TIMEOUT key=catalog:category:phones:page:1, falling back to database\n2026-11-14T12:00:30.902Z ERROR [CatalogService] [http-nio-8080-exec-17] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014\n    at CatalogService.search.products_by_filter()\n2026-11-14T12:05:00.377Z ERROR [CatalogService] [http-nio-8080-exec-03] cache error REDIS_TIMEOUT key=catalog:category:electronics:page:1, falling back to database\n2026-11-14T12:05:30.611Z ERROR [CatalogService] [http-nio-8080-exec-56] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014",
+    "model": "gemini-3.5-flash-lite",
+    "max_iterations": 3,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-16T09:04:22.745881+00:00",
+    "finished_at": "2026-12-16T09:04:37.976373+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-PG-03::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-PG-03",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Query Canceled Due to Statement Timeout  \n```text\npsycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014\nat CatalogService.search.products_by_filter()\n```  \n- **Error code:** `57014` (`query_canceled`)\n- **Exception class:** `psycopg2.errors.QueryCanceled`\n- **Typical symptom:** Search and category pages return HTTP 504 after about 30 seconds. Simple product pages still work.",
+        "query": "CatalogService REDIS_TIMEOUT 57014 psycopg2.errors.QueryCanceled",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-CACHE-02::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-CACHE-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Timeout Reading from Redis Socket  \n```text\nredis.exceptions.TimeoutError: Timeout reading from socket\nat CatalogService.cache.get_category_page()\nERROR CatalogService: cache error REDIS_TIMEOUT, falling back to database\n```  \n- **Error code:** `REDIS_TIMEOUT` (logged by CatalogService on Redis timeouts)\n- **Exception class:** `redis.exceptions.TimeoutError`\n- **Typical symptom:** Every 5 minutes, latency on category pages spikes and `CatalogDB` CPU jumps to 100%, followed by `SQLSTATE 57014` statement timeouts.",
+        "query": "CatalogService REDIS_TIMEOUT 57014 psycopg2.errors.QueryCanceled",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-CACHE-02::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-CACHE-02",
+        "section_anchor": "Service-Overview",
+        "text": "# Redis Connection Timeout and Cache Stampede in CatalogService  \n## Service Overview  \nCatalogService caches rendered category pages in `CatalogCache`, a Redis instance owned by Catalog-Team, with a fixed TTL of 300 seconds. On a cache miss it rebuilds the page from `CatalogDB`. The Redis client uses a 200 ms socket timeout. Redis executes commands on a single thread, so one slow command delays every other client.",
+        "query": "CatalogService REDIS_TIMEOUT 57014 psycopg2.errors.QueryCanceled",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "CatalogService REDIS_TIMEOUT 57014 psycopg2.errors.QueryCanceled",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-PG-03#Common-Error-Signatures",
+          "RUNBOOK-CACHE-02#Common-Error-Signatures",
+          "RUNBOOK-CACHE-02#Service-Overview"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "parse_stack_trace",
+        "arguments": {
+          "raw_log": "2026-11-14T12:00:30.902Z ERROR [CatalogService] [http-nio-8080-exec-17] psycopg2.errors.QueryCanceled: canceling statement due to statement timeout\nSQLSTATE 57014\n    at CatalogService.search.products_by_filter()"
+        },
+        "output": {
+          "exception_class": "psycopg2.errors.QueryCanceled",
+          "service": "CatalogService",
+          "failing_file": "CatalogService.search",
+          "method": "products_by_filter",
+          "error_code": "57014"
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "57014",
+          "service": "CatalogService"
+        },
+        "output": {
+          "status": "found",
+          "category": "Database Query Timeout",
+          "severity": "SEV-3",
+          "owner": "Catalog-Team",
+          "configured_limits": {
+            "statement_timeout_ms": 30000
+          }
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "REDIS_TIMEOUT",
+          "service": "CatalogService"
+        },
+        "output": {
+          "status": "found",
+          "category": "Cache Latency",
+          "severity": "SEV-3",
+          "owner": "Catalog-Team",
+          "configured_limits": {
+            "socket_timeout_ms": 200,
+            "cache_ttl_seconds": 300
+          }
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "EXPLAIN SELECT id, name, price FROM products WHERE category_id = 42 ORDER BY price LIMIT 50;"
+        },
+        "output": {
+          "allowed": true,
+          "reason": "Allowed: matches allowlisted prefix 'EXPLAIN'.",
+          "matched_rule": "EXPLAIN "
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "DIAGNOSED"
+  }
+}
