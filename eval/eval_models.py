@@ -511,6 +511,15 @@ def render_exp4_markdown(report: dict[str, Any]) -> str:
 
     lines.extend([
         "",
+        "> **Latency comparability note:** `Avg Latency (s)` is reported for operational transparency "
+        "only and is **not** apples-to-apples across tiers: Commercial LLM includes `--rpm 12` "
+        "client throttling and HTTP 503 retries; Base SLM and Fine-Tuned v1 ran locally in Ollama "
+        "(`llama.cpp`); Fine-Tuned v2 ran on a Colab T4 via Python/Transformers (`bnb-4bit`). "
+        "Exclude latency from direct cross-tier comparison charts (RC-29) or annotate with this caveat.",
+    ])
+
+    lines.extend([
+        "",
         "## Stratified Breakdown by Held-Out Subset (Milestone 2 Generalization Audit)",
         "",
         "| Tier | Subset | n | Diagnosed | Cause Acc | Claim Support | Abstention Acc | False Abst | Tool F1 |",
@@ -555,6 +564,7 @@ def default_tier_specs(args: argparse.Namespace) -> list[TierSpec]:
             prompt_strategy="few_shot_strict_json",
             runs_dir=Path(args.commercial_dir),
             cached_report=Path(args.commercial_report) if args.commercial_report else None,
+            cached_strategy="few_shot_strict_json",
             max_iterations=args.max_iterations,
         ),
         TierSpec(
@@ -618,8 +628,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--chunking", choices=["header", "naive"], default="header")
     p.add_argument("--mode", choices=["hybrid", "dense"], default="hybrid")
 
-    p.add_argument("--commercial-dir", default="results/grounding_runs/commercial_guardrails")
-    p.add_argument("--commercial-report", default="results/grounding_commercial_guardrails.json")
+    p.add_argument("--commercial-dir", default="results/runs/exp4_commercial_v2/few_shot_strict_json")
+    p.add_argument("--commercial-report", default="results/runs/exp4_commercial_v2/summary.json")
     p.add_argument("--commercial-label", default="Commercial LLM")
 
     p.add_argument("--base-dir", default="results/grounding_runs/base_slm")

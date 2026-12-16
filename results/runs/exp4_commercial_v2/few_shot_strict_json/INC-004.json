@@ -1,0 +1,181 @@
+{
+  "case_id": "INC-004",
+  "output": {
+    "status": "DIAGNOSED",
+    "proposed_root_cause": [
+      {
+        "claim": "OrderService encounters PostgreSQL deadlocks (SQLSTATE 40P01) on the inventory_reservations table during flash sales because the reservation code updates SKUs in the order they appear in the customer's cart, causing inconsistent lock ordering across concurrent transactions. [RAG: RUNBOOK-PG-02#Root-Cause-Analysis] [MCP: lookup_error_code]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-PG-02",
+            "section_anchor": "Root-Cause-Analysis",
+            "quoted_snippet": "The reservation code updates SKUs in the order they appear in the customer's cart. Two concurrent orders containing the same SKUs in a different order lock the rows in opposite sequence (A then B, and B then A). Each transaction waits for the other, and PostgreSQL aborts one of them."
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "lookup_error_code",
+            "tool_args": {
+              "code": "40P01",
+              "service": "OrderService"
+            },
+            "output_summary": "found: category Database Concurrency, severity SEV-3, owner Checkout-DB-Team, deadlock_timeout_ms=1000"
+          }
+        ]
+      },
+      {
+        "claim": "OrderService treats deadlock errors as fatal and returns HTTP 500 instead of implementing retries, because it lacks a retry mechanism for this transient database concurrency error. [RAG: RUNBOOK-PG-02#Root-Cause-Analysis] [MCP: check_service_dependencies]",
+        "rag_citations": [
+          {
+            "rag_doc_id": "RUNBOOK-PG-02",
+            "section_anchor": "Root-Cause-Analysis",
+            "quoted_snippet": "40P01 is a transient error: retrying the aborted transaction usually succeeds. OrderService treats it as a fatal error and returns HTTP 500 instead of retrying."
+          }
+        ],
+        "tool_citations": [
+          {
+            "tool_name": "check_service_dependencies",
+            "tool_args": {
+              "service_name": "OrderService"
+            },
+            "output_summary": "OrderService depends synchronously on OrdersDB with a 5000 ms timeout"
+          }
+        ]
+      }
+    ],
+    "confidence_note": "Verified by tool output: error code 40P01 in OrderService with a 1000 ms deadlock timeout, synchronous dependency on OrdersDB, and runbook analysis matching flash sale inventory reservation failures.",
+    "remediation_steps": [
+      "SELECT datname, deadlocks FROM pg_stat_database WHERE datname = 'orders';"
+    ]
+  },
+  "trace": {
+    "session_id": "5603ae33c597",
+    "user_input": "During flash sales on popular products, a small percentage of multi-item orders in OrderService fail with HTTP 500 and psycopg2.errors.DeadlockDetected (SQLSTATE 40P01) on inventory_reservations. Why is this happening and how should we fix it?",
+    "model": "gemini-3.5-flash-lite",
+    "max_iterations": 3,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-16T09:03:28.032022+00:00",
+    "finished_at": "2026-12-16T09:03:44.766689+00:00",
+    "llm_calls": 3,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "RUNBOOK-PG-02::header::Common-Error-Signatures::1",
+        "doc_id": "RUNBOOK-PG-02",
+        "section_anchor": "Common-Error-Signatures",
+        "text": "## Common Error Signatures  \n### Deadlock Detected While Updating Reservations  \n```text\npsycopg2.errors.DeadlockDetected: deadlock detected\nDETAIL:  Process 18342 waits for ShareLock on transaction 99127; blocked by process 18355.\nProcess 18355 waits for ShareLock on transaction 99126; blocked by process 18342.\nHINT:  See server log for query details.\nCONTEXT:  while updating tuple (12,7) in relation \"inventory_reservations\"\nSQLSTATE 40P01\nat OrderService.inventory.reserve_items()\n```  \n- **Error code:** `40P01` (`deadlock_detected`)\n- **Exception class:** `psycopg2.errors.DeadlockDetected`\n- **Typical symptom:** A small percentage of multi-item orders fail with a 500 error, mostly during flash sales on popular products.",
+        "query": "OrderService psycopg2.errors.DeadlockDetected 40P01 inventory_reservations flash sales",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-PG-02::header::Root-Cause-Analysis::2",
+        "doc_id": "RUNBOOK-PG-02",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### Inconsistent Lock Ordering Across Transactions  \n- **Mechanism:** The reservation code updates SKUs in the order they appear in the customer's cart. Two concurrent orders containing the same SKUs in a different order lock the rows in opposite sequence (A then B, and B then A). Each transaction waits for the other, and PostgreSQL aborts one of them.\n- **Trigger conditions:** High concurrency on a small set of popular SKUs, typically flash sales.\n- **How to confirm:** The PostgreSQL server log shows both statements involved in each deadlock. The database-wide deadlock counter also increases during the incident:  \n```sql\nSELECT datname, deadlocks\nFROM pg_stat_database\nWHERE datname = 'orders';\n```  \n### Missing Retry for Retryable Errors  \n- **Mechanism:** `40P01` is a transient error: retrying the aborted transaction usually succeeds. OrderService treats it as a fatal error and returns HTTP 500 instead of retrying.\n- **How to confirm:** Application logs show the `DeadlockDetected` exception propagating to the request handler with no retry attempt.",
+        "query": "OrderService psycopg2.errors.DeadlockDetected 40P01 inventory_reservations flash sales",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "RUNBOOK-PG-02::header::Service-Overview::0",
+        "doc_id": "RUNBOOK-PG-02",
+        "section_anchor": "Service-Overview",
+        "text": "# PostgreSQL Deadlock Detected in Stock Reservation  \n## Service Overview  \nOrderService reserves stock for each order by updating rows in the `inventory_reservations` table of `OrdersDB` inside the order transaction. A single order can reserve several SKUs. PostgreSQL checks for deadlocks after `deadlock_timeout = 1s` and aborts one of the transactions involved.",
+        "query": "OrderService psycopg2.errors.DeadlockDetected 40P01 inventory_reservations flash sales",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "OrderService psycopg2.errors.DeadlockDetected 40P01 inventory_reservations flash sales",
+        "iteration": 1,
+        "refs": [
+          "RUNBOOK-PG-02#Common-Error-Signatures",
+          "RUNBOOK-PG-02#Root-Cause-Analysis",
+          "RUNBOOK-PG-02#Service-Overview"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "OrderService"
+        },
+        "output": [
+          {
+            "service": "OrdersDB",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          },
+          {
+            "service": "OrdersDBReplica",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          },
+          {
+            "service": "PaymentGateway",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 4000
+          },
+          {
+            "service": "InventoryService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 2000
+          },
+          {
+            "service": "Kafka",
+            "relationship": "depends_on",
+            "call_type": "async",
+            "timeout_ms": null
+          },
+          {
+            "service": "APIGateway",
+            "relationship": "depended_on_by",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          }
+        ],
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "lookup_error_code",
+        "arguments": {
+          "code": "40P01",
+          "service": "OrderService"
+        },
+        "output": {
+          "status": "found",
+          "category": "Database Concurrency",
+          "severity": "SEV-3",
+          "owner": "Checkout-DB-Team",
+          "configured_limits": {
+            "deadlock_timeout_ms": 1000
+          }
+        },
+        "is_error": false,
+        "iteration": 1
+      },
+      {
+        "tool_name": "validate_remediation_command",
+        "arguments": {
+          "command": "SELECT datname, deadlocks FROM pg_stat_database WHERE datname = 'orders';"
+        },
+        "output": {
+          "allowed": true,
+          "reason": "Allowed: matches allowlisted prefix 'SELECT'.",
+          "matched_rule": "SELECT "
+        },
+        "is_error": false,
+        "iteration": 2
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "DIAGNOSED"
+  }
+}

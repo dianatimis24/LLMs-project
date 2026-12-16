@@ -1,0 +1,117 @@
+{
+  "case_id": "INC-040",
+  "output": {
+    "status": "INSUFFICIENT_EVIDENCE",
+    "proposed_root_cause": [],
+    "confidence_note": "search_runbooks returned post-mortems about CoreDNS timeouts and HTTP 502 errors, but no runbook or post-mortem covers HTTP 429 Too Many Requests or product catalog sync throttling.",
+    "remediation_steps": [
+      "Review rate limiting and quota configurations on the API gateway for the product catalog sync endpoint.",
+      "Check client-side retry and backoff logic in the mobile app startup synchronization routine."
+    ]
+  },
+  "trace": {
+    "session_id": "7b624e31915c",
+    "user_input": "Our mobile app gets HTTP 429 Too Many Requests from the API gateway when it syncs the product catalog on startup. What should we change so the sync stops being throttled?",
+    "model": "gemini-3.5-flash-lite",
+    "max_iterations": 3,
+    "prompt_strategy": "few_shot_strict_json",
+    "started_at": "2026-12-16T09:06:46.440356+00:00",
+    "finished_at": "2026-12-16T09:06:53.036976+00:00",
+    "llm_calls": 2,
+    "retrieved_chunks": [
+      {
+        "chunk_id": "PM-2026-03::header::Service-Overview::0",
+        "doc_id": "PM-2026-03",
+        "section_anchor": "Service-Overview",
+        "text": "# Post-Mortem: CoreDNS Timeouts Cause Intermittent Gateway Failures  \n## Service Overview  \n- **Incident date:** 2026-02-27, 18:05-18:52 UTC (47 minutes)\n- **Affected services:** APIGateway (Node.js), which resolves internal service names on every new upstream connection, and CoreDNS, the cluster DNS server (2 replicas in `kube-system`).\n- **Impact:** About 4% of API requests failed with HTTP 502 during an evening marketing campaign. Failures were spread randomly across all upstream services.",
+        "query": "APIGateway 429 Too Many Requests product catalog sync throttling",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "PM-2026-03::header::Playbook-Remediation::3",
+        "doc_id": "PM-2026-03",
+        "section_anchor": "Playbook-Remediation",
+        "text": "## Playbook Remediation  \n### Immediate Mitigation  \n1. CoreDNS was scaled out, which ended the errors within 3 minutes:  \n```bash\nkubectl scale deployment coredns -n kube-system --replicas=6\n```  \n### Follow-up Actions  \n1. Raise CoreDNS CPU limits and enable autoscaling for it based on cluster size.\n2. Deploy NodeLocal DNSCache, so most lookups are answered by a cache on each node.\n3. Set `dnsConfig.options: ndots: \"2\"` on APIGateway, and use fully qualified names with a trailing dot for external hosts.\n4. Enable DNS result caching and connection reuse (keep-alive) in APIGateway.\n5. Alert on CoreDNS CPU throttling and on the rate of `EAI_AGAIN` errors.",
+        "query": "APIGateway 429 Too Many Requests product catalog sync throttling",
+        "iteration": 1
+      },
+      {
+        "chunk_id": "PM-2026-03::header::Root-Cause-Analysis::2",
+        "doc_id": "PM-2026-03",
+        "section_anchor": "Root-Cause-Analysis",
+        "text": "## Root Cause Analysis  \n### CoreDNS Under-Provisioned for Query Volume  \nTraffic tripled during the campaign. CoreDNS still ran with 2 replicas and a CPU limit of 100m each, sized years earlier. CPU throttling made CoreDNS answer slowly, and lookups exceeded the client's timeout, producing `EAI_AGAIN` (temporary DNS failure).  \nHow it was confirmed:  \n```bash\nkubectl top pods -n kube-system -l k8s-app=kube-dns\nkubectl logs -n kube-system -l k8s-app=kube-dns --tail=100\n```  \n### Query Amplification from ndots:5  \nPods use the Kubernetes default `ndots:5`, so a name with fewer than 5 dots is first tried with every search domain. Each lookup of an external name, such as the payment provider's API, generated up to 5 failed queries before the correct one. This multiplied the load on CoreDNS. APIGateway also had no DNS caching, so it repeated these lookups for every new connection.",
+        "query": "APIGateway 429 Too Many Requests product catalog sync throttling",
+        "iteration": 1
+      }
+    ],
+    "searches": [
+      {
+        "query": "APIGateway 429 Too Many Requests product catalog sync throttling",
+        "iteration": 1,
+        "refs": [
+          "PM-2026-03#Service-Overview",
+          "PM-2026-03#Playbook-Remediation",
+          "PM-2026-03#Root-Cause-Analysis"
+        ]
+      }
+    ],
+    "tool_calls": [
+      {
+        "tool_name": "check_service_dependencies",
+        "arguments": {
+          "service_name": "APIGateway"
+        },
+        "output": [
+          {
+            "service": "AuthService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 3000
+          },
+          {
+            "service": "OrderService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          },
+          {
+            "service": "CatalogService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 3000
+          },
+          {
+            "service": "CartService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 2000
+          },
+          {
+            "service": "RecommendationService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 1000
+          },
+          {
+            "service": "ImageService",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 10000
+          },
+          {
+            "service": "CoreDNS",
+            "relationship": "depends_on",
+            "call_type": "sync",
+            "timeout_ms": 5000
+          }
+        ],
+        "is_error": false,
+        "iteration": 1
+      }
+    ],
+    "blocked_drafts": [],
+    "rejected": [],
+    "termination": "final_answer",
+    "final_status": "INSUFFICIENT_EVIDENCE"
+  }
+}
