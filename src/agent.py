@@ -214,7 +214,7 @@ class MCPStdioBackend:
             command=self.command,
             args=self.args,
             cwd=self.cwd,
-            env={"FASTMCP_SHOW_SERVER_BANNER": "false"},
+            env={"FASTMCP_SHOW_SERVER_BANNER": "false", "FASTMCP_LOG_LEVEL": "WARNING"},
         )
         self._stack = AsyncExitStack()
         self._client = await self._stack.enter_async_context(Client(transport))
