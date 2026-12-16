@@ -23,7 +23,7 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
-from src.agent import DEFAULT_TRACE_DIR, PROJECT_ROOT, LLMConfigError, diagnose
+from src.agent import DEFAULT_TRACE_DIR, MAX_ITERATIONS, PROJECT_ROOT, LLMConfigError, diagnose
 from src.prompts import PROMPT_STRATEGIES
 from src.schemas import INSUFFICIENT_EVIDENCE, DiagnosisOutput
 
@@ -53,6 +53,12 @@ class CLIError(Exception):
 # ---------------------------------------------------------------------------
 
 
+def _positive_int(value: str) -> int:
+    if not value.isdigit() or int(value) < 1:
+        raise argparse.ArgumentTypeError(f"must be a whole number of at least 1, not {value!r}")
+    return int(value)
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m src.cli",
@@ -78,6 +84,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--prompt-strategy",
         choices=list(PROMPT_STRATEGIES),
         help="default: zero_shot for finetuned_slm, few_shot_strict_json otherwise",
+    )
+    parser.add_argument(
+        "--max-iterations",
+        type=_positive_int,
+        default=MAX_ITERATIONS,
+        help=f"model turns allowed, the last one being the final answer (default: {MAX_ITERATIONS})",
     )
     parser.add_argument("--base-url", help="OpenAI-compatible endpoint of the model server")
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
@@ -123,7 +135,8 @@ def load_retriever() -> Any:
         retriever = get_retriever("header", chroma_dir=PROJECT_ROOT / CHROMA_PERSIST_DIR)
         count = retriever.collection.count()
     except RetrieverError as exc:
-        raise CLIError(f"the knowledge base is not ready: {exc}\n{hint}") from exc
+        reason = str(exc).split("; run `")[0]  # drop the retriever's own hint: ours follows
+        raise CLIError(f"the knowledge base is not ready: {reason}.\n{hint}") from exc
     except Exception as exc:  # a damaged or incompatible ChromaDB directory
         raise CLIError(f"cannot open the knowledge base ({type(exc).__name__}: {exc})\n{hint}") from exc
     if count == 0:
@@ -194,6 +207,7 @@ def run_diagnosis(args: argparse.Namespace, user_input: str) -> tuple[DiagnosisO
                 llm=llm,
                 retriever=retriever,
                 prompt_strategy=strategy,
+                max_iterations=args.max_iterations,
                 guardrail=verify_diagnosis_output,
                 input_guardrail=sanitize_and_validate_input,
                 trace_dir=None if args.no_trace else args.trace_dir,

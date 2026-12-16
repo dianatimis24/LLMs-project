@@ -188,6 +188,21 @@ def test_prompt_strategy_follows_the_model(pipeline, capsys, model, expects_zero
     assert ("# Citation rules" in llm.system_prompts[0]) is not expects_zero_shot
 
 
+@pytest.mark.parametrize("flags, expected", [([], 3), (["--max-iterations", "4"], 4)])
+def test_max_iterations_reaches_the_agent(pipeline, capsys, flags, expected):
+    llm = pipeline(ACTIONS, reply(DIAGNOSIS))
+    assert run("--query", LOG, *flags) == 0
+    assert f"at most {expected} iterations" in llm.system_prompts[0]
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "two"])
+def test_max_iterations_must_be_a_positive_integer(value, capsys):
+    with pytest.raises(SystemExit) as info:
+        cli.build_arg_parser().parse_args(["--max-iterations", value])
+    assert info.value.code == 2
+    assert "at least 1" in capsys.readouterr().err
+
+
 # -- output -----------------------------------------------------------------------------------------------
 
 
@@ -256,7 +271,7 @@ def test_knowledge_base_not_ingested(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(src.retriever, "_retrievers", {})
     assert run("--query", LOG) == 2
     err = capsys.readouterr().err
-    assert "knowledge base is not ready" in err and cli.INGEST_COMMAND in err
+    assert "knowledge base is not ready" in err and err.count(cli.INGEST_COMMAND) == 1
     assert not (tmp_path / "chroma_db").exists()
 
 
