@@ -1,4 +1,4 @@
-﻿# Core Data Contracts & Validation
+# Core Data Contracts & Validation
 pydantic>=2.7.0,<3.0.0
 python-dotenv>=1.0.1
 
@@ -20,3 +20,4 @@ httpx>=0.27.0
 # Testing & Evaluation Utilities
 pytest>=8.2.0
 pytest-asyncio>=0.23.8
+matplotlib>=3.8.0
