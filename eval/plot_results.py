@@ -177,6 +177,10 @@ def plot_exp2_guardrails(results_dir: Path, out_dir: Path) -> Path:
     _annotate_bars(ax, b1, fmt="{:.3f}", offset=0.018)
     _annotate_bars(ax, b2, fmt="{:.3f}", offset=0.018)
 
+    claim_diff = float(with_g["claim_support_rate"]) - float(no_g["claim_support_rate"])
+    catch_diff = float(with_g["guardrail_catch_rate"]) - float(no_g["guardrail_catch_rate"])
+    abst_diff = float(with_g["false_abstention_rate"]) - float(no_g["false_abstention_rate"])
+
     ax.set_xticks(x)
     ax.set_xticklabels(labels)
     ax.set_ylim(0, 1.15)
@@ -188,7 +192,8 @@ def plot_exp2_guardrails(results_dir: Path, out_dir: Path) -> Path:
     fig.text(
         0.5,
         0.01,
-        "Strict citation verification raises Claim Support (+0.133) & Catch Rate (+0.417) while increasing False Abstention (+0.417).",
+        f"Nov 26 run, pre-RC-20 agent code. Guardrails ON: Claim Support {claim_diff:+.3f}, "
+        f"Catch Rate {catch_diff:+.3f}, False Abstention {abst_diff:+.3f}.",
         ha="center",
         fontsize=8.5,
         color="#475569",
@@ -237,6 +242,10 @@ def plot_exp3_prompts(results_dir: Path, out_dir: Path) -> Path:
     _annotate_bars(ax, b1, fmt="{:.3f}", offset=0.018, na_indices=zs_na)
     _annotate_bars(ax, b2, fmt="{:.3f}", offset=0.018)
 
+    json_diff = float(fs["json_schema_validity_rate"]) - float(zs["json_schema_validity_rate"])
+    f1_diff = float(fs["tool_call_f1_micro"]) - float(zs["tool_call_f1_micro"])
+    fs_false_abst = float(fs["false_abstention_rate"])
+
     ax.set_xticks(x)
     ax.set_xticklabels(labels)
     ax.set_ylim(0, 1.15)
@@ -248,7 +257,8 @@ def plot_exp3_prompts(results_dir: Path, out_dir: Path) -> Path:
     fig.text(
         0.5,
         0.01,
-        "Few-Shot + Strict-JSON improves JSON validity (+0.170) and Tool F1 (+0.206), but False Abstention remains 0.871.",
+        f"Few-Shot + Strict-JSON improves JSON validity ({json_diff:+.3f}) and Tool F1 ({f1_diff:+.3f}), "
+        f"but False Abstention remains {fs_false_abst:.3f}.",
         ha="center",
         fontsize=8.5,
         color="#475569",
@@ -261,14 +271,15 @@ def plot_exp3_prompts(results_dir: Path, out_dir: Path) -> Path:
 
 
 def plot_exp4_models(results_dir: Path, out_dir: Path) -> Path:
-    """Exp 4: 3-tier comparison across accuracy metrics and latency."""
+    """Exp 4: Tier comparison across accuracy metrics and latency (incl. FT v1 & v2)."""
     data = json.loads((results_dir / "exp4_models.json").read_text(encoding="utf-8"))
     tiers_data = data["tiers"]
 
     tiers = [
         ("commercial", "Commercial LLM\n(gemini-3.5-flash-lite)", BLUE),
         ("base_slm", "Base SLM\n(qwen2.5:7b)", SLATE),
-        ("finetuned_slm", "Fine-Tuned SLM v2\n(QLoRA 1.5-ep)", AMBER),
+        ("finetuned_slm_v1", "Fine-Tuned SLM v1\n(QLoRA 3-ep GGUF)", PURPLE),
+        ("finetuned_slm", "Fine-Tuned SLM v2\n(QLoRA 1.5-ep bnb-4bit)", AMBER),
     ]
     metrics = [
         ("Tool-Calling\nAccuracy", "tool_calling_accuracy"),
@@ -278,52 +289,52 @@ def plot_exp4_models(results_dir: Path, out_dir: Path) -> Path:
     ]
 
     fig, (ax1, ax2) = plt.subplots(
-        1, 2, figsize=(13.0, 5.4), gridspec_kw={"width_ratios": [2.4, 1.0]}
+        1, 2, figsize=(14.2, 5.6), gridspec_kw={"width_ratios": [2.5, 1.1]}
     )
 
     x = np.arange(len(metrics))
-    width = 0.25
+    width = 0.20
     for idx, (key, label, color) in enumerate(tiers):
         m = tiers_data[key]["metrics"]
         vals = [float(m[mk] or 0.0) for _, mk in metrics]
-        offset = (idx - 1) * width
+        offset = (idx - 1.5) * width
         bars = ax1.bar(x + offset, vals, width, label=label, color=color)
-        _annotate_bars(ax1, bars, fmt="{:.3f}", fontsize=8.0, offset=0.015)
+        _annotate_bars(ax1, bars, fmt="{:.3f}", fontsize=7.5, offset=0.015)
 
     ax1.set_xticks(x)
     ax1.set_xticklabels([m[0] for m in metrics])
-    ax1.set_ylim(0, 1.18)
+    ax1.set_ylim(0, 1.22)
     ax1.set_ylabel("Score (0.0 – 1.0)")
-    ax1.set_title("Exp 4: 3-Tier Quality & Grounding (held_out, n=16)")
-    ax1.legend(loc="upper left", fontsize=8.5)
+    ax1.set_title("Exp 4: Model Tier Quality & Grounding (held_out, n=16)")
+    ax1.legend(loc="upper left", fontsize=8.0, ncol=2)
     _clean_spines(ax1)
 
     # Latency panel with explicit comparability caveat
-    lat_labels = ["Commercial\nLLM", "Base\nSLM", "Fine-Tuned\nSLM v2"]
+    lat_labels = ["Comm.\nLLM", "Base\nSLM", "FT SLM\nv1", "FT SLM\nv2"]
     lat_vals = [float(tiers_data[k]["metrics"]["avg_latency_sec"]) for k, _, _ in tiers]
     lat_colors = [c for _, _, c in tiers]
 
     lx = np.arange(len(lat_labels))
     lbars = ax2.bar(lx, lat_vals, width=0.52, color=lat_colors)
-    _annotate_bars(ax2, lbars, fmt="{:.1f}s", fontsize=9.0, offset=1.2)
+    _annotate_bars(ax2, lbars, fmt="{:.1f}s", fontsize=8.5, offset=1.2)
     ax2.set_xticks(lx)
     ax2.set_xticklabels(lat_labels)
-    ax2.set_ylim(0, max(lat_vals) * 1.28)
+    ax2.set_ylim(0, max(lat_vals) * 1.32)
     ax2.set_ylabel("Avg Latency per Case (s)")
     ax2.set_title("Operational Latency*")
     _clean_spines(ax2)
 
     ax2.text(
         0.03,
-        0.96,
+        0.97,
         "*Not apples-to-apples:\n"
-        "• Commercial: --rpm 12 + 503 retries\n"
-        "• Base SLM: local Ollama\n"
+        "• Comm.: --rpm 12 + 503 retries\n"
+        "• Base & FT v1: local Ollama\n"
         "• FT v2: Colab T4 (bnb-4bit)",
         transform=ax2.transAxes,
         va="top",
         ha="left",
-        fontsize=7.8,
+        fontsize=7.6,
         color="#334155",
         bbox={"boxstyle": "round,pad=0.35", "facecolor": "#F8FAFC", "edgecolor": "#CBD5E1"},
     )
@@ -371,10 +382,14 @@ def plot_exp4_loss(results_dir: Path, out_dir: Path) -> Path:
         best_step = eval_steps[best_idx]
         best_val = eval_loss[best_idx]
         ax.scatter([best_step], [best_val], color=TEAL, s=75, zorder=5)
+        if best_step >= max(steps) * 0.6:
+            text_x = best_step - max(steps) * 0.36
+        else:
+            text_x = best_step + max(steps) * 0.08
         ax.annotate(
             f"Best val: {best_val:.3f}\n(step {best_step})",
             xy=(best_step, best_val),
-            xytext=(best_step + max(steps) * 0.08, best_val + 0.12),
+            xytext=(text_x, best_val + 0.14),
             arrowprops={"arrowstyle": "->", "color": TEAL, "lw": 1.2},
             fontsize=8.5,
             fontweight="bold",
@@ -390,7 +405,7 @@ def plot_exp4_loss(results_dir: Path, out_dir: Path) -> Path:
     _plot_run(axes[0], v1, "QLoRA v1 (3 Epochs, 60 Steps)")
     axes[0].set_ylabel("Cross-Entropy Loss (Assistant Turns)")
     if v2 is not None:
-        _plot_run(axes[1], v2, "QLoRA v2 (1.5 Epochs, 30 Steps, Early-Stopped)")
+        _plot_run(axes[1], v2, "QLoRA v2 (1.5 Epochs, 30 Steps)")
 
     fig.suptitle("Experiment 4: QLoRA Fine-Tuning Loss Curves (Qwen-2.5-7B-Instruct)", y=0.99, fontweight="bold")
     fig.tight_layout(rect=(0, 0, 1, 0.95))
