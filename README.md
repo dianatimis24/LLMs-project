@@ -1,4 +1,4 @@
-# LLMs-project# RootCause: Evidence-Grounded Backend Incident Diagnosis
+# RootCause: Evidence-Grounded Backend Incident Diagnosis
 
 RootCause is an LLM agent that takes a backend error log or a symptom description and returns a **root-cause diagnosis in which every claim is cited**. Each claim points either to a runbook section retrieved through RAG or to the output of a diagnostic tool. When the evidence is not strong enough, the agent answers `INSUFFICIENT_EVIDENCE` instead of guessing.
 
@@ -77,7 +77,7 @@ tests/                      pytest suite
 
 ## 3. Setup
 
-**Requirements:** Python 3.13 or newer (tested on 3.13 and 3.14). No GPU is needed for ingestion, the commercial tier or the tests. The local SLM tiers need [Ollama](https://ollama.com) or a GPU server (see [section 6](#6-fine-tuned-model)).
+**Requirements:** Python 3.12 or newer (tested on 3.12, 3.13 and 3.14). No GPU is needed for ingestion, the commercial tier or the tests. The local SLM tiers need [Ollama](https://ollama.com) or a GPU server (see [section 6](#6-fine-tuned-model)).
 
 ```bash
 git clone https://github.com/dianatimis24/LLMs-project.git
@@ -198,7 +198,7 @@ Notes:
 | QLoRA | r = 16, α = 32, all attention + MLP projections | same |
 | Training | 3 epochs (60 steps), Colab T4 | 1.5 epochs (30 steps), best checkpoint by validation loss |
 | Notebook | [`notebooks/finetune_unsloth.ipynb`](notebooks/finetune_unsloth.ipynb) | [`notebooks/finetune_v2_and_serve.ipynb`](notebooks/finetune_v2_and_serve.ipynb) |
-| Served as | LoRA → GGUF on `llama-server` (local) | native bnb-4bit Transformers on Colab, OpenAI-compatible tunnel |
+| Served as | LoRA → GGUF on `llama-server` (local) | native bnb-4bit Transformers in Colab, OpenAI-compatible FastAPI server; Exp 4 evaluated it from the same Colab runtime |
 | Training log | `results/finetune_training_log.json` | `results/finetune_v2_training_log.json` |
 
 **Loading the exported LoRA adapter (v1).** The adapter is published as a GitHub release: [`v0.1-rc25-lora`](https://github.com/dianatimis24/LLMs-project/releases/tag/v0.1-rc25-lora). [`data/finetune/README.md`](data/finetune/README.md) gives the step-by-step options:
