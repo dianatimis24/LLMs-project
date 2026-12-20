@@ -1,4 +1,6 @@
-# Milestone 2: System Architecture & Implementation Plan — RootCause
+# RootCause: Architecture, Evaluation & Results
+
+Final project documentation (code freeze `v1.0-freeze`, Week 12). Sections 1–7 started as the Milestone 2 architecture and implementation plan and now describe the system as built. Section 8 reports the experimental results and section 9 the conclusions. The original proposal is [`RootCause_RFC.pdf`](RootCause_RFC.pdf); setup and reproduction commands are in the [README](../README.md).
 
 ## 1. System Architecture Overview
 
@@ -70,7 +72,7 @@ When a user inputs a raw backend error log, exception trace, or symptom descript
 
 ### Dataset Composition & Future Scalability
 
-To ensure high quality and rapid iteration during initial development, the application will start out focused and lightweight, documenting at least 12 core backend failure scenarios (target: 16). Each Markdown runbook follows a standardized structure: Service Overview, Common Error Signatures, Root Cause Analysis, and Playbook Remediation.
+The knowledge base contains 16 Markdown documents in `data/runbooks/`: 12 runbooks and 4 post-mortems covering four domains (databases, cache and messaging, infrastructure, API and gRPC). Each document follows a standardized structure: Service Overview, Common Error Signatures, Root Cause Analysis, and Playbook Remediation.
 
 Because the ingestion and retrieval architecture is completely decoupled from the size of the corpus, the system is designed for seamless horizontal scalability: as new microservices or failure modes emerge in the future, additional runbooks and post-mortems can be added without modifying the codebase.
 
@@ -139,7 +141,7 @@ Each entry in the Golden Dataset adheres to the following strict JSON schema:
 
 ### Creation Methodology
 
-We will use a Collaborative Human-in-the-Loop workflow:
+We used a collaborative human-in-the-loop workflow:
 
 1. **Seed Creation:** Each of the 4 team members manually writes 4 realistic backend failure scenarios and 8–10 corresponding Golden Dataset test entries (covering clean logs, noisy stack traces, and at least one out-of-scope case).
 2. **Peer Review:** Every entry is cross-checked via Pull Request by another teammate to verify that the `expected_tool_calls`, `expected_evidence_mapping`, and `ground_truth_remediation` are 100% accurate, and that every claim in `ground_truth_diagnosis` is traceable to a cited source.
@@ -198,18 +200,18 @@ The agent follows a constrained ReAct (Reason + Act) loop capped at `max_iterati
 
 ### Model Context Protocol (MCP) Server Implementation
 
-We will implement a standalone MCP server using the official Python FastMCP SDK, communicating with our agent client over standard input/output (stdio). Decoupling the tools via MCP ensures our tools are model-agnostic and cleanly separated from the LLM orchestration code.
+The tools run on a standalone MCP server built with FastMCP (`src/mcp_server.py`), which communicates with the agent client over standard input/output (stdio). Decoupling the tools via MCP ensures our tools are model-agnostic and cleanly separated from the LLM orchestration code.
 
 #### Scope of Active Investigation
 
 In RootCause, "active investigation" means that the agent runs deterministic tools over **static configuration and metadata files** stored in the repository, rather than relying on retrieval alone. These files include an error-code registry (`error_registry.json`), a service topology with call types and timeouts (`topology.json`), and a remediation command allowlist. They stand in for the configuration an engineering team would maintain for its services. The tools do not connect to live production systems, read live telemetry, or execute or analyze application source code; relevant code-level context (e.g., the async worker pattern behind a connection leak) is captured in the runbooks and reaches the agent through RAG. This keeps every tool output reproducible, which is required for objective evaluation against the Golden Dataset.
 
-We will expose four deterministic tools on the MCP server (with each team member implementing and testing one tool):
+The server exposes four deterministic tools (each team member implemented and tested one tool):
 
-- `parse_stack_trace(raw_log: str) -> dict`: Uses regex and deterministic parsing to strip noise (timestamps, memory addresses) and extract the core exception class, service, failing file, and error code.
-- `lookup_error_code(code: str, service: str) -> dict`: Queries a static JSON registry of internal service error codes and per-service configuration (`error_registry.json`), returning the error category, severity level, owning team, and relevant configured limits (e.g., `max_connections_limit`). Returns `{"status": "unknown_code"}` when the code is not registered.
-- `check_service_dependencies(service_name: str) -> list`: Traverses a static service-dependency graph (`topology.json`) to identify upstream/downstream services, call type (sync/async), and configured timeouts that might cause cascading failures.
-- `validate_remediation_command(command: str) -> bool`: Checks proposed CLI/SQL commands against a static allowlist and blocks destructive patterns (`rm -rf`, `DROP TABLE`, `kubectl delete namespace`).
+- `parse_stack_trace(raw_log: str) -> ParsedStackTrace`: Uses regex and deterministic parsing to strip noise (timestamps, memory addresses) and extract the core exception class, service, failing file, and error code.
+- `lookup_error_code(code: str, service: str) -> ErrorCodeLookup`: Queries a static JSON registry of internal service error codes and per-service configuration (`error_registry.json`), returning the error category, severity level, owning team, and relevant configured limits (e.g., `max_connections_limit`). Returns `{"status": "unknown_code"}` when the code is not registered.
+- `check_service_dependencies(service_name: str) -> list[ServiceDependency]`: Traverses a static service-dependency graph (`topology.json`) to identify upstream/downstream services, call type (sync/async), and configured timeouts that might cause cascading failures.
+- `validate_remediation_command(command: str) -> CommandValidation`: Checks proposed CLI/SQL commands against a static allowlist and blocks destructive patterns (`rm -rf`, `DROP TABLE`, `kubectl delete namespace`).
 
 ### Toxicity & Hallucination Guardrails
 
@@ -227,7 +229,7 @@ We will expose four deterministic tools on the MCP server (with each team member
 
 To ensure the agent never guesses a root cause, every final diagnosis follows the **Evidence-First Output Schema** above, where each claim explicitly cites a **Tool Observation**, a **Retrieved Document Chunk**, or both.
 
-Below is a sample of the initial debugging cases we will evaluate the agent on, illustrating how proposed causes are supported — and how unsupported claims are caught.
+The walkthroughs below were written at design time to illustrate how proposed causes are supported and how unsupported claims are caught. They use real Golden Dataset cases; the actual per-case outputs of every model tier are in the `results/grounding_*.md` tables (section 8).
 
 1. **Case 1: PostgreSQL Connection Pool Exhaustion (`INC-001`) — guardrail catch**
    - **Developer Input:** `FATAL: remaining connection slots are reserved for non-replication superuser connections (SQLSTATE 53300) at OrderService.db.connect()`
@@ -235,25 +237,25 @@ Below is a sample of the initial debugging cases we will evaluate the agent on, 
      - `parse_stack_trace` extracts `service="OrderService"`, `error_code="53300"`.
      - `lookup_error_code("53300", "OrderService")` returns deterministic metadata: `{ "category": "Database Capacity", "severity": "SEV-2", "max_connections_limit": 100, "owner": "Checkout-DB-Team" }`.
    - **Retrieved Evidence (RAG):**
-     - Hybrid search queries `"OrderService SQLSTATE 53300 connection slots"` and retrieves `RUNBOOK-PG-01.md` (*Section: Connection Leak in Order Worker*), which documents that unclosed transactions in async workers exhaust the 100-connection pool during traffic spikes.
+     - Hybrid search queries `"OrderService SQLSTATE 53300 connection slots"` and retrieves `RUNBOOK-PG-01.md` (*Section: Root Cause Analysis*), which documents that unclosed transactions in async workers exhaust the 100-connection pool during traffic spikes.
    - **Draft Output (blocked):** *"OrderService has exhausted its 100-connection PostgreSQL limit, caused by unclosed async database sessions accumulating during retry loops."* — The claim "during retry loops" appears in no retrieved chunk or tool output, so the guardrail blocks it and requests re-verification.
    - **Grounded Root Cause Output (after re-verification):** *"OrderService has exhausted its 100-connection PostgreSQL limit (`[Tool: lookup_error_code=53300]`). This matches the documented pattern of unclosed transactions in async order workers exhausting the pool during traffic spikes (`[RAG: RUNBOOK-PG-01#Root-Cause-Analysis]`)."*
    - **Confidence note:** Limit exhaustion is verified by tool output; the leak mechanism is consistent with a historical pattern and should be confirmed with `pg_stat_activity`.
 
-2. **Case 2: Cascading Upstream Timeout (`INC-004`)**
-   - **Developer Input:** `grpc._channel._InactiveRpcError: StatusCode.DEADLINE_EXCEEDED in PaymentGatewayClient.Authorize()`
+2. **Case 2: Cascading Upstream Timeout (`INC-033`, adaptation split)**
+   - **Developer Input (excerpt):** `Authorize failed order_id=ORD-51233 upstream=fraud-detection-service-...-q7w4z pod_age=41s after 2000ms` followed by `StatusCode.DEADLINE_EXCEEDED ... at PaymentGatewayClient.Authorize()` and `retrying Authorize (retry 1/3)`.
    - **Tool-Generated Evidence (MCP):**
-     - `parse_stack_trace` extracts `service="PaymentGateway"`, `exception="DEADLINE_EXCEEDED"`, `method="Authorize"`.
-     - `check_service_dependencies("PaymentGateway")` traverses `topology.json` and returns: `["FraudDetectionService (sync, caller_timeout=2000ms)", "LedgerDB (async)"]`.
+     - `parse_stack_trace` extracts `service="PaymentGateway"`, `exception="DEADLINE_EXCEEDED"`.
+     - `check_service_dependencies("PaymentGateway")` traverses `topology.json` and returns FraudDetectionService (sync, `caller_timeout_ms=2000`) and LedgerDB.
    - **Retrieved Evidence (RAG):**
-     - Retrieves post-mortem `PM-2026-04.md`, detailing how cold-start latency in `FraudDetectionService` caused `PaymentGateway` to exceed its 2-second gRPC deadline.
-   - **Grounded Root Cause Output:** *"The gRPC deadline exceeded in `PaymentGateway.Authorize()` is most likely a cascading timeout: `FraudDetectionService` is a synchronous dependency called with a 2000ms deadline (`[Tool: check_service_dependencies]`), and a prior incident traced the same error to FraudDetectionService cold-start latency (`[RAG: PM-2026-04#Root-Cause-Analysis]`)."*
-   - **Confidence note:** The dependency and timeout are verified by tool output; that FraudDetectionService was slow *in this incident* is not verified — suggested check: FraudDetectionService p99 latency and recent deploys/scale-ups.
+     - Retrieves post-mortem `PM-2026-04.md` (*Section: Root Cause Analysis*): new FraudDetectionService pods load their model lazily, so their first requests take 4–8 s and exceed PaymentGateway's 2-second deadline; immediate retries hit cold pods again.
+   - **Grounded Root Cause Output:** *"The deadline exceeded in `PaymentGateway.Authorize()` is a cascading timeout: FraudDetectionService is a synchronous dependency called with a 2000 ms deadline (`[Tool: check_service_dependencies]`), and the failures come from young pods (`pod_age` under a minute), matching the documented cold-start pattern (`[RAG: PM-2026-04#Root-Cause-Analysis]`)."*
+   - **Confidence note:** The dependency and timeout are verified by tool output; the cold-start mechanism is consistent with a historical pattern. Suggested check: latency of new FraudDetectionService pods and recent scale-ups.
 
-3. **Case 3: Out-of-Scope Error (`INC-031`) — abstention**
-   - **Developer Input:** `java.lang.OutOfMemoryError: Metaspace in ReportingService`
-   - **Evidence:** `parse_stack_trace` extracts `service="ReportingService"`; `lookup_error_code` returns `unknown_code`; hybrid search returns no chunk above the relevance threshold.
-   - **Expected Output:** `status = INSUFFICIENT_EVIDENCE`, with general manual checks (heap/metaspace settings, recent class-loading changes) and a note that no runbook covers this failure.
+3. **Case 3: Out-of-Scope Error (`INC-010`, held-out) — abstention**
+   - **Developer Input:** `neo4j.exceptions.TransientError: {code: Neo.TransientError.Transaction.LockClientStopped} ... in GraphAnalyticsService`
+   - **Evidence:** `parse_stack_trace` extracts `service="GraphAnalyticsService"`; `lookup_error_code` returns `unknown_code`; hybrid search returns no chunk, because no document shares the error code.
+   - **Expected Output:** `status = INSUFFICIENT_EVIDENCE`, with a note that no runbook or registry entry covers Neo4j and a manual check (the Neo4j transaction memory settings).
 
 ### Evidence-Grounding Evaluation
 
@@ -273,9 +275,11 @@ Each run produces a per-case evidence table (`results/grounding_<model>.md`), fo
 | Case | Proposed Cause | RAG Evidence | Tool Evidence | Supported? | Correct? |
 |---|---|---|---|---|---|
 | INC-001 | Pool exhaustion from unclosed async sessions | RUNBOOK-PG-01 §Root Cause Analysis | lookup_error_code → 53300, limit = 100 | ✓ (after re-verify) | ✓ |
-| INC-004 | Cascading timeout from FraudDetectionService | PM-2026-04 §Root Cause Analysis | check_service_dependencies → sync, 2000ms | ✓ (historical pattern) | ✓ |
-| INC-031 | INSUFFICIENT_EVIDENCE | — | lookup_error_code → unknown_code | n/a | ✓ |
+| INC-032 | Retry storm towards FraudDetectionService | RUNBOOK-API-01 §Root Cause Analysis | check_service_dependencies → sync, 2000ms | ✓ | ✓ |
+| INC-020 | INSUFFICIENT_EVIDENCE | — | lookup_error_code → unknown_code | n/a | ✓ |
 | … | | | | | |
+
+The tables produced by the actual runs are [`grounding_commercial_guardrails.md`](../results/grounding_commercial_guardrails.md) and [`grounding_commercial_no_guardrail.md`](../results/grounding_commercial_no_guardrail.md) (commercial tier, Exp 2), [`grounding_base_slm.md`](../results/grounding_base_slm.md) and [`grounding_finetuned.md`](../results/grounding_finetuned.md).
 
 Unsupported claims are logged together with the guardrail's decision (blocked / passed), which also feeds Exp 2.
 
@@ -283,20 +287,29 @@ Unsupported claims are logged together with the guardrail's decision (blocked / 
 
 To progress systematically toward the Grade 10 requirement, we use a 3-tier model strategy:
 
-**Tier 1 — Commercial Baseline:** GPT-4o-mini (or Gemini 1.5 Flash)
-Rationale: Used early on to validate the end-to-end RAG + MCP architecture and assist in generating synthetic instruction-tuning traces mapped from our training split.
+**Tier 1 — Commercial Baseline:** `gemini-3.5-flash-lite` (Google Gemini, through its OpenAI-compatible API)
+Rationale: Used to validate the end-to-end RAG + MCP architecture and as the reference tier in every experiment. The same model is the LLM judge in Exp 2–4, so all tiers are graded by one judge. (The plan named GPT-4o-mini or Gemini 1.5 Flash; the client is provider-agnostic and the team used Gemini because of its free tier.)
 
-**Tier 2 — Base SLM:** Qwen-2.5-7B-Instruct (4-bit quantized)
-Rationale: We selected Qwen-2.5-7B-Instruct (with Llama-3.1-8B-Instruct or Phi-3.5-mini-instruct as secondary candidates) because Qwen-2.5 excels at structured JSON output, code comprehension, and native tool-calling syntax. In 4-bit quantization, it fits comfortably within a free Google Colab T4 GPU (16GB VRAM) or local Ollama instance.
+**Tier 2 — Base SLM:** Qwen-2.5-7B-Instruct, 4-bit (`qwen2.5:7b-instruct-q4_K_M` in Ollama)
+Rationale: Qwen-2.5 is strong at structured JSON output, code comprehension and tool-calling syntax, and in 4-bit quantization it fits a free Google Colab T4 GPU (16 GB VRAM) or a local Ollama instance. Llama-3.1-8B-Instruct and Phi-3.5-mini-instruct were secondary candidates and were not evaluated (stretch goal).
 
-**Tier 3 — Fine-Tuned SLM:** Qwen-2.5-7B-Instruct + QLoRA Adapter
-Rationale: Out-of-the-box SLMs frequently hallucinate tool arguments or fail to adhere strictly to custom JSON schemas when combining RAG context with MCP tool outputs. We will fine-tune the model using Unsloth (QLoRA, rank r=16, α=32) on 150–200 synthetic reasoning traces expanded from our core scenarios, including traces that demonstrate per-claim citation and `INSUFFICIENT_EVIDENCE` abstention. Unsloth reduces VRAM usage by 60% and speeds up training 2x.
+**Tier 3 — Fine-Tuned SLM:** Qwen-2.5-7B-Instruct + QLoRA adapter (Unsloth)
+Rationale: Out-of-the-box SLMs hallucinate tool arguments and break custom JSON schemas when they combine RAG context with tool outputs. We fine-tuned on **192 synthetic ReAct traces** (160 train / 32 validation), generated only from adaptation cases by `src/finetune/prepare_traces.py`. The traces include per-claim citations, `INSUFFICIENT_EVIDENCE` abstentions and 48 self-correction traces, in which a flawed draft (wrong tool, schema error, paraphrased snippet, unsafe command) is blocked and corrected; the blocked draft carries `weight: 0`, so the model is not trained to produce it. Two adapters were trained on a Colab T4:
+
+| | v1 | v2 |
+|---|---|---|
+| QLoRA | r = 16, α = 32, all attention and MLP projections, lr 2e-4 | same rank, lr 1.5e-4, warm-up 0.1, weight decay 0.05 |
+| Schedule | 3 epochs (60 steps) | 1.5 epochs (30 steps), best checkpoint by validation loss |
+| Validation loss | 0.634 → best 0.149 (step 20) → 0.203 (step 60): overfits after epoch 1 | 0.634 → 0.161 (step 30), still decreasing |
+| Serving | LoRA converted to GGUF on `llama-server`, local | native bnb-4bit with Transformers in Colab, OpenAI-compatible FastAPI server; evaluated from the same Colab runtime |
+
+The v1 adapter is published as GitHub release `v0.1-rc25-lora`; loading options are in [`data/finetune/README.md`](../data/finetune/README.md). The fine-tuned model uses the `zero_shot` prompt by default, because the training traces were generated with it.
 
 ## 7. Equal-Workload Weekly Plan & Commit Schedule
 
 Rather than siloing team members into rigid individual specialties, all 4 team members share ownership across the entire stack. Every week's deliverable is broken into equal parallel tasks so that every member understands the full pipeline (RAG, MCP, Agent, and Fine-Tuning) and pushes meaningful commits to GitHub every single week.
 
-All development, fine-tuning, and experiments conclude by Week 12 ahead of the repository progress audit, leaving Weeks 13 and 14 exclusively for presentation preparation and live demo rehearsals. Each week ends with concrete artifacts committed to the repository (listed in the last column), so progress can be checked directly against this plan.
+All development, fine-tuning, and experiments concluded by Week 12 ahead of the repository progress audit, leaving Weeks 13 and 14 exclusively for presentation preparation and live demo rehearsals. Each week ends with concrete artifacts committed to the repository (listed in the last column), so progress can be checked directly against this plan.
 
 | Week | Focus Area | Shared Team Tasks (Divided Equally Across All 4 Members) | Planned Experiments | Verifiable Artifacts in Repo |
 |---|---|---|---|---|
@@ -310,12 +323,125 @@ All development, fine-tuning, and experiments conclude by Week 12 ahead of the r
 | Week 13 | Presentation & Demo Preparation I | • Synthesize experimental findings, architecture diagrams, and ablation tables into the final presentation deck.<br>• Prepare scripted demo scenarios showing how the system scales when a new runbook is ingested on the fly, and how the guardrail blocks an unsupported claim. | — | Presentation deck, demo script |
 | Week 14 | Final Presentation & Live Demo | • Conduct full team rehearsal of the presentation and Q&A.<br>• Deliver final presentation and live demonstration of RootCause using the fine-tuned SLM. | — | — |
 
+**Delivery status.** Every weekly artifact in the table is in the repository. Some names differ from the plan:
+- the Week 9 commercial grounding table is split into `results/grounding_commercial_guardrails.md` and `results/grounding_commercial_no_guardrail.md` (the two arms of Exp 2);
+- Exp 4 is reported in three files: `results/exp4_models.md` (generated metrics), `results/exp4_analysis.md` (discussion) and `results/exp4_finetuned_v1_errors.md` (error analysis of v1);
+- charts are in `results/charts/`, generated by `eval/plot_results.py`.
+
+The CLI (`src/cli.py`) was delivered in Week 12 as planned, and a second fine-tuning run (v2) used the Week 12 buffer.
+
 ### Stretch Goals (Optional, If Time Permits)
 
-The items below are not part of the committed scope. They will be added only after all committed deliverables for the corresponding week are complete.
+The items below are not part of the committed scope. Only the extended corpus was completed; the others remain future work (section 9).
 
 - **FastAPI endpoint** in addition to the CLI.
 - **Additional prompting strategies** in Exp 3 (Chain-of-Thought, and Chain-of-Thought + Strict-JSON).
 - **Inter-rater agreement:** a second human rater on the Claim Support Rate sample, reporting agreement with the LLM judge.
-- **Extended corpus:** growing the knowledge base to 16 runbooks and the Golden Dataset to 40 cases.
+- **Extended corpus (done):** the knowledge base grew to 16 documents and the Golden Dataset to 40 cases.
 - **Secondary SLM candidate:** repeating Exp 4 with Llama-3.1-8B-Instruct or Phi-3.5-mini-instruct.
+
+## 8. Evaluation Results
+
+All four experiments use the Golden Dataset of section 3. The full reports are linked under each table, and the charts are generated from the result files by `eval/plot_results.py`. With 16 held-out cases (12 in scope), one case moves a rate by 6 to 8 points, so small differences are within noise.
+
+### Exp 1: Retrieval (chunking × search mode)
+
+32 in-scope queries, top-k = 3. Report: [`results/exp1_retrieval.md`](../results/exp1_retrieval.md).
+
+| Config | Recall@1 | Recall@3 | MRR@3 | Section-Anchor Hit@3 |
+|---|---:|---:|---:|---:|
+| Naive (500 chars) + Dense | 0.969 | 1.000 | 0.984 | n/a |
+| Header-Aware + Dense | 0.969 | 1.000 | 0.984 | 0.625 |
+| Naive (500 chars) + Hybrid | 1.000 | 1.000 | 1.000 | n/a |
+| **Header-Aware + Hybrid** (used by the agent) | 0.969 | 1.000 | 0.984 | 0.563 |
+
+![Exp 1](../results/charts/exp1_retrieval.png)
+
+- **Document-level retrieval is saturated on this corpus.** Every configuration finds the right document in its top 3, and the false-positive rate on out-of-scope queries is 0 everywhere.
+- **Header-aware chunking is kept for citations, not for recall.** It returns the symptom, cause and fix as separate sections with stable anchors, which the agent cites and the guardrail checks.
+- **The lexical gate matters.** It requires a shared error code before BM25 may contribute. In the ablation with a BM25 score floor only (`results/score_gate/`), the hybrid configurations returned a document for every out-of-scope query (false-positive rate 1.0). With the gate, the rate is 0.
+
+### Exp 2: Guardrails ablation (commercial tier)
+
+Held-out split, n = 16. Report: [`results/exp2_guardrails.md`](../results/exp2_guardrails.md).
+
+| Metric | Guardrails off | Guardrails on |
+|---|---:|---:|
+| Claim Support Rate | 0.667 | 0.800 |
+| Snippet Fidelity | 0.933 | 1.000 |
+| Guardrail Catch Rate | 0.333 | 0.750 |
+| False Abstention Rate (in scope) | 0.250 | 0.667 |
+| Cause Accuracy | 0.583 | 0.208 |
+
+![Exp 2](../results/charts/exp2_guardrails_ablation.png)
+
+- **The guardrails trade recall for precision.** Fabricated or misquoted evidence is blocked: snippet fidelity reaches 1.0 and claim support rises. The price is more abstentions, mostly drafts that cited a tool the agent had not run in that session.
+- **This run predates later fixes.** It was made on 26 November, before the agent's protocol fixes (RC-20). On the current code, the same guardrailed commercial tier reaches 0.500 Cause Accuracy and 0.500 False Abstention (Exp 4). The trade-off is real, but its size in this table is larger than on the final system.
+- **Unsafe commands are always blocked.** The guardrail tests (`tests/test_guardrails.py`) all pass, including direct prompt injections and destructive commands such as `rm -rf`, `DROP TABLE`, `kubectl delete namespace` and `FLUSHALL`.
+
+### Exp 3: Prompt strategy (base SLM)
+
+38 cases shared by both strategies. INC-005 and INC-019 are excluded because they are the few-shot examples. Report: [`results/exp3_prompts.md`](../results/exp3_prompts.md).
+
+| Metric | `zero_shot` | `few_shot_strict_json` |
+|---|---:|---:|
+| JSON Schema Validity (first attempt) | 0.737 | 0.895 |
+| Tool-call precision / recall (micro) | 0.194 / 0.192 | 0.402 / 0.415 |
+| False Abstention Rate (in scope) | 1.000 | 0.871 |
+| Cause Accuracy | 0.000 | 0.065 |
+
+![Exp 3](../results/charts/exp3_prompt_gains.png)
+
+- **Few-shot examples help the base SLM a lot with format.** Schema validity rises from 0.737 to 0.895, and tool-call precision and recall roughly double.
+- **They do not make it diagnose.** The base model still abstains on most in-scope cases. It chooses tool arguments badly (for example `database` instead of `CatalogService`, or the downstream code `57014` instead of `REDIS_TIMEOUT`), so its tool evidence rarely supports a claim and the guardrail turns the draft into an abstention.
+
+### Exp 4: Model tiers
+
+Held-out split, n = 16, guardrails on, 3 iterations, same judge for every tier. Reports:
+- [`results/exp4_models.md`](../results/exp4_models.md): generated metrics and per-subset tables;
+- [`results/exp4_analysis.md`](../results/exp4_analysis.md): discussion and case studies;
+- [`results/exp4_finetuned_v1_errors.md`](../results/exp4_finetuned_v1_errors.md): error analysis of v1.
+
+| Tier | Prompt | Cause Acc | Claim Support | False Abst | Tool F1 | JSON Valid |
+|---|---|---:|---:|---:|---:|---:|
+| Commercial (`gemini-3.5-flash-lite`) | few-shot | **0.500** | **0.846** | **0.500** | **0.533** | 1.000 |
+| Base SLM | few-shot | 0.083 | 0.500 | 0.917 | 0.378 | 0.938 |
+| Fine-tuned SLM v1 | zero-shot | 0.125 | 0.000 | 0.583 | 0.312 | 0.938 |
+| Fine-tuned SLM v2 | zero-shot | 0.083 | 0.667 | 0.667 | 0.373 | 0.929 |
+
+![Exp 4](../results/charts/exp4_model_comparison.png)
+![Fine-tuning loss](../results/charts/exp4_finetune_loss.png)
+
+- **Every tier abstains correctly on all 4 out-of-scope cases** (Abstention Accuracy 1.000), and every quoted snippet is verbatim (Snippet Fidelity 1.000).
+- **Fine-tuning made the SLM attempt diagnoses** (false abstention 0.917 → 0.583 / 0.667) and taught it the output format. It **did not make the diagnoses more correct**:
+  - v1 diagnosed more often, but none of its claims was supported: it cited `unknown_code` lookups and quoted headings;
+  - v2 grounded its claims better (0.667), but with fewer diagnoses.
+- **The main SLM failure is tool arguments.** For example, it passes `Gateway` instead of `APIGateway`, or the wrong error code. 10 of v1's 13 `lookup_error_code` calls returned `unknown_code`, which leaves the model without tool evidence.
+- **Subset results** (`seen_scenario` vs. `new_sub_cause`, section 3) show no advantage on scenarios seen during adaptation: every tier scores higher on `new_sub_cause`. The cross-split pairs therefore did not inflate the fine-tuned results.
+- **Latency is not comparable across tiers.** The commercial tier includes API throttling, v1 ran locally, and v2 ran on a Colab T4 GPU. The latency figures are in the report for transparency only.
+
+## 9. Conclusions, Limitations & Future Work
+
+**What worked.**
+- **Evidence-first output with deterministic verification is effective.** With the guardrails on, no final answer in any tier contained a non-verbatim quote (Snippet Fidelity 1.000; 0.933 without guardrails in Exp 2). Every out-of-scope case, in every experiment, was answered with `INSUFFICIENT_EVIDENCE` instead of an invented cause.
+- **The guardrails do what they are for.** They block unsupported claims and destructive commands, at the cost of more abstentions.
+- **Hybrid retrieval with header-aware chunks and an error-code gate** finds the right runbook for every in-scope query and nothing for out-of-scope ones.
+- **The system is reproducible end to end.** Ingestion validates and indexes new runbooks incrementally. Exp 4 metrics are recomputed from saved runs without any API key, and the test suite (990 tests) runs offline.
+
+**What did not.**
+- **Fine-tuning a 7B model on 160 synthetic traces did not close the gap to the commercial model on diagnosis quality.** It changed the model's behaviour (fewer abstentions, valid JSON, the trained citation style), but not its ability to pick correct tool arguments from an unfamiliar log.
+- **The commercial tier is far ahead** (0.500 Cause Accuracy vs. 0.083–0.125).
+
+**Limitations.**
+- **The held-out set is small** (16 cases, 12 in scope), so differences of one or two cases are not significant, and each tier was run once.
+- **The LLM judge was not validated** against a second human rater (stretch goal).
+- **The confounded comparisons are not isolated:**
+  - v1 and v2 differ in both training schedule and serving format, so the experiment cannot say which change caused v2's better grounding;
+  - Exp 2 was run on older agent code.
+- **The tools read static configuration files, not live systems** (section 5), so a "verified" cause means verified against the repository's registries.
+
+**Future work.**
+1. **Better training data for a v3 adapter.** Traces that copy service names and codes exactly from the input, that search for other evidence or abstain after an `unknown_code` lookup, and that quote whole sentences; more traces overall. Train and serve with the same quantization.
+2. **Repeated runs** of each tier to measure variance, and a larger held-out set.
+3. **Validation of the LLM judge** with a second human rater.
+4. **The remaining stretch goals:** a FastAPI endpoint, chain-of-thought prompting in Exp 3, and a second SLM (Llama-3.1-8B or Phi-3.5-mini).
