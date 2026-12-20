@@ -10,6 +10,8 @@
 - Raw logs & grounding reports: `results/grounding_commercial_no_guardrail.{json,md}`, `results/grounding_commercial_guardrails.{json,md}`, `results/grounding_runs/`
 - Guardrail & destructive command tests: `tests/test_guardrails.py` (33/33 passed)
 
+> **Run date and code version.** Both arms were run on 26 November 2026 (RC-17), before the agent's protocol fixes in RC-20 (argument handling, extra JSON data). The size of the trade-off below is therefore larger than on the final system: with the current code, the guardrailed commercial tier reaches Cause Accuracy 0.500 and False Abstention Rate 0.500 on the same 16 held-out cases (Experiment 4, [`exp4_models.md`](exp4_models.md)). The direction of the effect (more precision, more abstentions) is the finding of this experiment.
+
 ## Results
 
 ### `fixed10` split (n = 10: 8 in-scope, 2 out-of-scope)
